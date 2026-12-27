@@ -1,52 +1,120 @@
-# QuickDrop
+<h1 align="center">
+  <img src="docs/banner.svg" width="100%" alt="QuickDrop — From desktop to phone">
+</h1>
+
+<p align="center">
+  Send a note, link, or photo to your phone with a scan.<br>
+  No account, cloud upload, or companion app required.
+</p>
+
+<p align="center">
+  <a href="https://github.com/1-DARK/QuickDrop/raw/refs/heads/main/dist/QuickDrop-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon-08765b?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS (Apple Silicon)"></a>
+  <a href="https://github.com/1-DARK/QuickDrop/raw/refs/heads/main/dist/QuickDrop-Setup-x64.exe"><img src="https://img.shields.io/badge/Windows-x64-08765b?style=for-the-badge" alt="Download for Windows x64"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> · <a href="#first-transfer">First transfer</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#privacy">Privacy</a> · <a href="#development">Development</a>
+</p>
 
 ## Install
 
-- **Apple Silicon Mac** — Open `dist/QuickDrop-arm64.dmg` and drag QuickDrop into Applications. Quit older copies first. The app is ad-hoc signed and has no Apple notarization.
-- **Windows x64** — Run `dist/QuickDrop-Setup-x64.exe` to install for the current user. Launch from the Start menu. Microsoft Edge WebView2 Runtime is required. The installer includes the loader DLL and is unsigned.
+| Platform | Download | Setup |
+| :--- | :--- | :--- |
+| macOS · Apple Silicon | [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/raw/refs/heads/main/dist/QuickDrop-arm64.dmg) | Quit any running copy, open the disk image, and drag **QuickDrop** into **Applications**. |
+| Windows · x64 | [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/raw/refs/heads/main/dist/QuickDrop-Setup-x64.exe) | Run the installer for your user account, then open **QuickDrop** from Start. Requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 
-## Offline QR
+The Mac app is ad-hoc signed and not notarized by Apple. The Windows installer is unsigned. You can check both downloads against the [SHA-256 checksums](dist/SHA256SUMS).
 
-Select **Offline QR** at the bottom of the editor, enter text and choose **Save & share**. A QR reader on your phone can read up to 512 UTF-8 bytes directly. A character can take multiple bytes. Some camera apps offer actions such as opening a link or searching instead of showing the text. Use a QR reader with a plain-text view to copy it.
+## First transfer
 
-QuickDrop starts no server for this mode. There is no manual code or expiry. A screenshot or photo can be read again. Keep the code private.
+**Sending a link?** Choose **Offline QR**, paste the link, and click **Save & share**. Scan the code with your phone. The link itself is in the QR code, so the devices don’t need to be on the same network.
 
-## Wi-Fi transfer
+**Sending a longer note or a photo?** Use Wi-Fi:
 
-Select **Wi-Fi**. Type or paste text, then choose **Save & share** or press ⌘S (Ctrl+S on Windows and Linux). Keep the sharing window open. On a phone connected to the same trusted Wi-Fi, scan the QR code with the camera and open the link. Alternatively, type the complete address including http:// and the port into a browser and enter the six digits.
+1. Connect your computer and phone to the **same trusted Wi-Fi** network.
+2. Select **Wi-Fi**, paste a note, and click **Save & share**. For a photo, click **Photo**, review the preview, then choose **Share over Wi-Fi**.
+3. Keep QuickDrop open. Scan the QR code with your phone’s camera, or open the displayed address (including `http://` and the port) and enter the six digits.
+4. Tap **Copy text** or **Download photo** before refreshing or leaving the page. If needed, press and hold the image to save it.
 
-Use **Copy text** on the phone before refreshing or leaving the page. A successful request consumes the transfer even if the connection drops before the response arrives. Choose **Back to note** to stop sharing. Save again to retry.
+| | Offline QR | Wi-Fi |
+| :--- | :--- | :--- |
+| **What’s in the QR?** | The text itself | A one-time local link |
+| **Text** | Up to 512 UTF-8 bytes | Up to 16,000 UTF-16 code units in the editor |
+| **Photos** | Not supported | One JPEG, PNG, or WebP up to 10 MiB |
+| **Access** | Anyone with a copy can scan it again | One successful claim within five minutes |
+| **Phone needs** | A QR reader that displays text | A browser on the same network |
 
-## Photos
+> [!TIP]
+> **Save & share** creates a snapshot in memory, not a file. Sharing a photo or clipboard text leaves your draft untouched. Choose **Back to note** to stop an active Wi-Fi transfer.
 
-Click **Photo**, select one JPEG, PNG or WebP up to 10 MiB, then confirm **Share over Wi-Fi** in the preview. Your note stays in the editor. Scan the QR or enter the six digits on the phone. Choose **Download photo** or press and hold the picture to save it before leaving the page.
+## Shortcuts
 
-Photos use the same unencrypted, one-time Wi-Fi transfer as notes. The original bytes are sent, including any embedded location and camera metadata. QuickDrop gives the download a generic filename. Offline QR is for text only.
+| Action | macOS | Windows |
+| :--- | :--- | :--- |
+| Save & share | <kbd>⌘</kbd> + <kbd>S</kbd> | <kbd>Ctrl</kbd> + <kbd>S</kbd> |
+| Show QuickDrop from another app | <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>D</kbd> | — |
+| Quit QuickDrop | <kbd>⌘</kbd> + <kbd>Q</kbd> | Close the window |
 
-## Mac shortcuts and clipboard
+On macOS, closing the window stops sharing and hides QuickDrop. Your draft stays in memory until you clear it or quit. **Share clipboard** reads plain text only when clicked, up to 64 KiB of UTF-8 text. The 512-byte limit still applies in Offline QR mode.
 
-Launch QuickDrop once, then press **⌘⇧D** from any app to show the window. Closing the window hides it, stops sharing, and keeps the draft in memory. Use **⌘Q** to quit and release the shortcut. If the header says “Shortcut unavailable”, check for another running copy or an app using the same shortcut, then restart QuickDrop.
+Choose **Light**, **Dark**, or **System** in the header. QuickDrop remembers your choice locally, while the phone page follows the phone’s theme.
 
-Choose **Share clipboard** to generate a QR and code for the current plain text without changing your draft. QuickDrop reads the clipboard only on that click. It accepts up to 64 KiB of UTF-8 text. The selected mode and its limits apply to clipboard text too.
+## Privacy
 
-## Appearance
+> [!WARNING]
+> Wi-Fi transfers use **unencrypted local HTTP**. Use a trusted network and avoid sharing secrets. Photos retain their original metadata, which may include location data.
 
-Choose the sun, moon, or monitor in the top right to use Light, Dark, or System. QuickDrop remembers your choice locally and defaults to System. The receiver follows the phone’s own appearance setting.
+- **Wi-Fi:** The QR link and six-digit code unlock the same snapshot. The first successful request consumes it, even if the connection drops before the phone receives the response. Five failed guesses, cancellation, or five minutes also end the transfer.
+- **Offline QR:** QuickDrop starts no server. The code never expires, so a screenshot remains readable after you close the window.
+- **On your computer:** QuickDrop writes no note files. Quitting discards the draft. Stopping a transfer can’t erase a copy already received on a phone.
 
-## Privacy and limits
+## Troubleshooting
 
-- Save creates a temporary snapshot in memory. Quitting discards the editor contents. The app writes no note files.
-- In Wi-Fi mode, one successful claim, five failed guesses, cancellation, or five minutes ends sharing. The QR and manual code grant access to the same snapshot. Closing sharing does not erase a copy already opened on a phone.
-- The local HTTP connection is unencrypted. Use a trusted network and avoid secrets. Anyone able to read the code and reach the address can claim the note.
-- The editor accepts up to 16,000 UTF-16 code units. The receiver displays plain text.
-- The app uses the private IPv4 interface selected by the default route. Guest Wi-Fi isolation, a VPN, or a firewall can prevent access. Allow local network access for QuickDrop when prompted.
+<details>
+<summary><strong>My phone can’t open the Wi-Fi link.</strong></summary>
+
+Check that both devices are on the same network and that the computer allows local network access. Guest networks may block connections between devices. QuickDrop uses the private IPv4 address on the default route, so a VPN or firewall can interfere. If the transfer was already claimed or expired, share again to get a fresh link.
+
+</details>
+
+<details>
+<summary><strong>My camera searches the web instead of showing the note.</strong></summary>
+
+Some camera apps treat offline text as a search query. Use a QR reader with a plain-text view to copy the note. If the note exceeds 512 UTF-8 bytes, switch to Wi-Fi. Emoji and some letters take more than one byte each.
+
+</details>
+
+<details>
+<summary><strong>The Mac shortcut is unavailable.</strong></summary>
+
+Check for another running copy of QuickDrop or another app using <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>D</kbd>. Quit the conflicting app, then restart QuickDrop.
+
+</details>
 
 ## Development
 
-With Rust and Tauri 2 platform prerequisites installed, run `cargo run --locked --manifest-path src-tauri/Cargo.toml`. There is no Node build step. Run `cargo test --locked --manifest-path src-tauri/Cargo.toml` for the loopback transfer test.
+QuickDrop uses **Tauri 2** and **Rust** with a plain HTML, CSS, and JavaScript interface. Install the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/) and Rust. There’s no Node.js build step.
 
-On macOS, quit QuickDrop and run `./package-mac.sh` to rebuild the local ad-hoc signed release app for the host architecture. Run `./package-dmg.sh` to build and verify the disk image.
+```sh
+git clone https://github.com/1-DARK/QuickDrop.git
+cd QuickDrop
+cargo run --locked --manifest-path src-tauri/Cargo.toml
+```
 
-For Windows builds, install the Rust `x86_64-pc-windows-gnu` target, MinGW-w64 cross tools and NSIS 3. With the linker, resource compiler, dlltool and makensis available on PATH, run `./package-windows.sh`. The installer includes the matching x64 WebView2Loader.dll from the Tauri build output.
+### Tests
 
-Run `./test-mac.sh` on macOS with the Swift compiler installed to run the Rust tests and launch a temporary Tauri test window. It checks offline Unicode decoding, clipboard sharing and shortcut registration, then decodes the displayed QR with Core Image, opens the URL in a 375-pixel WebKit view, and repeats with the manual code. The test uses loopback only. It doesn't check physical camera focus, device permissions, or network routing between devices. The smoke feature is excluded from normal builds.
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+```
+
+On macOS, quit QuickDrop and run `./test-mac.sh` with the Swift compiler installed. It runs the Rust tests and opens a temporary Tauri window to check Unicode QR decoding, clipboard sharing, shortcut registration, and both Wi-Fi entry paths in a phone-sized WebKit view. It uses loopback, so it doesn’t test a physical camera, network permissions, or routing between devices.
+
+### Packaging
+
+| Command | Output |
+| :--- | :--- |
+| `./package-mac.sh` | Ad-hoc signed `QuickDrop.app` for the host architecture. Quit QuickDrop first. |
+| `./package-dmg.sh` | Builds and verifies the macOS disk image. |
+| `./package-windows.sh` | Builds the x64 NSIS installer with the matching WebView2 loader DLL. |
+
+For Windows packaging, install the `x86_64-pc-windows-gnu` Rust target, MinGW-w64 cross tools, and NSIS 3. Make sure the linker, resource compiler, `dlltool`, and `makensis` are on `PATH`.
