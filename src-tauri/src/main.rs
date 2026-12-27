@@ -16,10 +16,14 @@ use std::{
 };
 use tokio::{net::TcpListener, sync::oneshot};
 
+mod tunnel;
 const TTL: Duration = Duration::from_secs(300);
 type Shared = Arc<Mutex<Transfer>>;
 #[derive(Default)]
-struct Current(Mutex<Option<Shared>>);
+struct Current(
+    Mutex<Option<Shared>>,
+    Mutex<Vec<std::sync::Weak<Mutex<Transfer>>>>,
+);
 
 #[derive(Debug, PartialEq)]
 struct Payload {
@@ -49,10 +53,11 @@ impl Payload {
 struct Transfer {
     payload: Option<Payload>,
     code: String,
-    token: String,
+    token: Option<String>,
     end: Instant,
     attempts: u8,
     status: &'static str,
+    tunnel: Option<tunnel::Tunnel>,
     stop: Option<oneshot::Sender<()>>,
 }
 impl Transfer {
@@ -73,7 +78,7 @@ impl Transfer {
         if self.payload.is_none() {
             return Err(StatusCode::GONE);
         }
-        if key != self.code && key != self.token {
+        if key != self.code && Some(key) != self.token.as_deref() {
             self.attempts -= 1;
             if self.attempts == 0 {
                 self.finish("locked");
@@ -111,8 +116,11 @@ fn address() -> Option<Ipv4Addr> {
 async fn receive(
     State(shared): State<Shared>,
     key: String,
-) -> Result<([(header::HeaderName, &'static str); 3], Vec<u8>), StatusCode> {
-    let payload = shared.lock().unwrap().claim(&key)?;
+) -> Result<([(header::HeaderName, &'static str); 3], Vec<u8>), (StatusCode, String)> {
+    let mut transfer = shared.lock().unwrap();
+    let payload = transfer
+        .claim(&key)
+        .map_err(|status| (status, transfer.attempts.to_string()))?;
     Ok((
         [
             (header::CONTENT_TYPE, payload.mime),
@@ -123,7 +131,12 @@ async fn receive(
     ))
 }
 
-async fn start(current: &Current, note: String, ip: Ipv4Addr) -> Result<Ticket, String> {
+async fn start(
+    current: &Current,
+    note: String,
+    ip: Ipv4Addr,
+    recipient: bool,
+) -> Result<Ticket, String> {
     if note.trim().is_empty() || note.len() > 65536 {
         return Err("Enter a note up to 64 KB.".into());
     }
@@ -134,13 +147,22 @@ async fn start(current: &Current, note: String, ip: Ipv4Addr) -> Result<Ticket, 
             bytes: note.into_bytes(),
         },
         ip,
+        recipient,
     )
     .await
+}
+fn qr_svg(link: &str) -> Result<String, String> {
+    Ok(QrCode::new(link)
+        .map_err(|e| e.to_string())?
+        .render::<svg::Color>()
+        .min_dimensions(400, 400)
+        .build())
 }
 async fn start_payload(
     current: &Current,
     payload: Payload,
     ip: Ipv4Addr,
+    recipient: bool,
 ) -> Result<Ticket, String> {
     let listener = TcpListener::bind((ip, 0))
         .await
@@ -149,21 +171,28 @@ async fn start_payload(
         "http://{}",
         listener.local_addr().map_err(|e| e.to_string())?
     );
-    let token = format!("{:032x}", rand::random::<u128>());
+    let path = if recipient {
+        format!("/{:032x}", rand::random::<u128>())
+    } else {
+        String::new()
+    };
+    let url = format!("{url}{path}");
+    let token = (!recipient).then(|| format!("{:032x}", rand::random::<u128>()));
+    let link = match &token {
+        Some(value) => format!("{url}/#{value}"),
+        None => format!("{url}/"),
+    };
     let code = format!("{:06}", rand::random_range(0..1_000_000));
-    let qr = QrCode::new(format!("{url}/#{token}"))
-        .map_err(|e| e.to_string())?
-        .render::<svg::Color>()
-        .min_dimensions(400, 400)
-        .build();
+    let qr = qr_svg(&link)?;
     let (tx, rx) = oneshot::channel();
     let shared = Arc::new(Mutex::new(Transfer {
         payload: Some(payload),
         code: code.clone(),
         token,
         end: Instant::now() + TTL,
-        attempts: 5,
+        attempts: if recipient { 2 } else { 5 },
         status: "waiting",
+        tunnel: None,
         stop: Some(tx),
     }));
     if let Some(old) = current.0.lock().unwrap().replace(shared.clone()) {
@@ -171,25 +200,45 @@ async fn start_payload(
     }
     let app = Router::new()
         .route(
-            "/",
-            get(|| async {
+            if recipient { &path } else { "/" },
+            get(move || async move {
                 (
                     [(header::CACHE_CONTROL, "no-store")],
-                    Html(include_str!("../phone.html")),
+                    Html(include_str!("../phone.html").replace(
+                        "Use the six digits on your computer.",
+                        if recipient {
+                            "Ask the sender for the six-digit OTP. Two attempts only."
+                        } else {
+                            "Use the six digits on your computer."
+                        },
+                    )),
                 )
             }),
         )
-        .route("/claim", post(receive))
+        .route(&format!("{path}/claim"), post(receive))
         .layer(axum::extract::DefaultBodyLimit::max(64))
         .with_state(shared.clone());
     tokio::spawn(async move {
+        let owner = shared.clone();
         let shutdown = async move {
             let _ = tokio::time::timeout(TTL, rx).await;
             shared.lock().unwrap().expire();
+            let mut t = shared.lock().unwrap();
+            if !matches!(t.status, "opened" | "locked") {
+                t.tunnel.take();
+            }
         };
-        let _ = axum::serve(listener, app)
-            .with_graceful_shutdown(shutdown)
-            .await;
+        let server = async {
+            let _ = axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown)
+                .await;
+        };
+        let _ = tokio::time::timeout(TTL + Duration::from_secs(90), server).await;
+        // Drain the response first, then allow the local proxy to flush it.
+        if owner.lock().unwrap().tunnel.is_some() {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            owner.lock().unwrap().tunnel.take();
+        }
     });
     Ok(Ticket { url, code, qr })
 }
@@ -220,15 +269,43 @@ fn offline_qr(note: String) -> Result<String, String> {
     Err("Text too large for offline QR.".into())
 }
 
+fn interface(recipient: bool) -> Result<Ipv4Addr, String> {
+    if recipient {
+        Ok(Ipv4Addr::LOCALHOST)
+    } else {
+        address().ok_or_else(|| "Connect to a private Wi-Fi network first.".into())
+    }
+}
+async fn deliver(state: &Current, ticket: Ticket, recipient: bool) -> Result<Ticket, String> {
+    if !recipient || cfg!(feature = "smoke") {
+        return Ok(ticket);
+    }
+    let owner = state
+        .0
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or("Sharing cancelled.")?;
+    {
+        // A previous download may still be draining when a new share starts.
+        let mut active = state.1.lock().unwrap();
+        active.retain(|t| t.strong_count() > 0);
+        active.push(Arc::downgrade(&owner));
+    }
+    let result = tunnel::publish(state, ticket).await;
+    if result.is_err() {
+        owner.lock().unwrap().finish("failed");
+    }
+    result
+}
 #[tauri::command]
-async fn share(state: tauri::State<'_, Current>, note: String) -> Result<Ticket, String> {
-    start(
-        &state,
-        note,
-        address()
-            .ok_or("Connect to a private Wi-Fi network and check your VPN, then try again.")?,
-    )
-    .await
+async fn share(
+    state: tauri::State<'_, Current>,
+    note: String,
+    recipient: bool,
+) -> Result<Ticket, String> {
+    let ticket = start(&state, note, interface(recipient)?, recipient).await?;
+    deliver(&state, ticket, recipient).await
 }
 #[tauri::command]
 async fn share_photo(
@@ -238,13 +315,18 @@ async fn share_photo(
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("Choose a photo first.".into());
     };
+    let recipient = match request
+        .headers()
+        .get("x-quickdrop-recipient")
+        .and_then(|h| h.to_str().ok())
+    {
+        Some("other") => true,
+        Some("self") => false,
+        _ => return Err("Select a recipient before sharing.".into()),
+    };
     let photo = Payload::photo(bytes)?;
-    start_payload(
-        &state,
-        photo,
-        address().ok_or("Connect to a private Wi-Fi network first.")?,
-    )
-    .await
+    let ticket = start_payload(&state, photo, interface(recipient)?, recipient).await?;
+    deliver(&state, ticket, recipient).await
 }
 #[tauri::command]
 fn cancel(state: tauri::State<Current>) {
@@ -253,7 +335,7 @@ fn cancel(state: tauri::State<Current>) {
     }
 }
 #[tauri::command]
-fn status(state: tauri::State<Current>) -> (&'static str, u64) {
+fn status(state: tauri::State<Current>) -> (&'static str, u64, u8) {
     let guard = state.0.lock().unwrap();
     if let Some(t) = guard.as_ref() {
         let mut t = t.lock().unwrap();
@@ -261,9 +343,10 @@ fn status(state: tauri::State<Current>) -> (&'static str, u64) {
         (
             t.status,
             t.end.saturating_duration_since(Instant::now()).as_secs(),
+            t.attempts,
         )
     } else {
-        ("cancelled", 0)
+        ("cancelled", 0, 0)
     }
 }
 #[cfg(target_os = "macos")]
@@ -316,6 +399,19 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("QuickDrop failed to launch")
         .run(|_app, _event| {
+            if let tauri::RunEvent::Exit = _event {
+                use tauri::Manager;
+                let current = _app.state::<Current>();
+                for transfer in current
+                    .1
+                    .lock()
+                    .unwrap()
+                    .drain(..)
+                    .filter_map(|w| w.upgrade())
+                {
+                    transfer.lock().unwrap().tunnel.take();
+                }
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {
                 desktop::reveal(_app)
@@ -345,14 +441,20 @@ mod tests {
         assert!(offline_qr("🍃".repeat(129)).is_err());
     }
     fn request(ticket: &Ticket, key: Option<&str>) -> String {
-        let mut stream = TcpStream::connect(ticket.url.trim_start_matches("http://")).unwrap();
+        let (addr, path) = ticket
+            .url
+            .trim_start_matches("http://")
+            .split_once('/')
+            .map(|(host, path)| (host, format!("/{path}")))
+            .unwrap_or((ticket.url.trim_start_matches("http://"), String::new()));
+        let mut stream = TcpStream::connect(addr).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(4)))
             .unwrap();
         let method = if key.is_some() {
-            "POST /claim"
+            format!("POST {path}/claim")
         } else {
-            "GET /"
+            format!("GET {}", if path.is_empty() { "/" } else { &path })
         };
         let body = key.unwrap_or("");
         write!(stream,"{method} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
@@ -365,7 +467,23 @@ mod tests {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let current = Current::default();
             let note = "<script>hello</script> 🍃\n你好";
-            let new = || start(&current, note.into(), Ipv4Addr::LOCALHOST);
+            let protected = || start(&current, note.into(), Ipv4Addr::LOCALHOST, true);
+            let ticket = protected().await.unwrap();
+            let shared = current.0.lock().unwrap().clone().unwrap();
+            assert!(shared.lock().unwrap().token.is_none());
+            let page = request(&ticket, None);
+            assert!(!page.contains(note) && !page.contains(&ticket.code));
+            assert!(request(&ticket, Some("invalid")).ends_with("1"));
+            assert!(request(&ticket, Some("invalid")).contains("410 Gone"));
+            assert_eq!(
+                shared.lock().unwrap().claim(&ticket.code),
+                Err(StatusCode::GONE)
+            );
+            assert!(shared.lock().unwrap().payload.is_none());
+            let ticket = protected().await.unwrap();
+            assert!(request(&ticket, Some("invalid")).contains("403 Forbidden"));
+            assert!(request(&ticket, Some(&ticket.code)).ends_with(note));
+            let new = || start(&current, note.into(), Ipv4Addr::LOCALHOST, false);
             let active = || current.0.lock().unwrap().clone().unwrap();
             let ticket = new().await.unwrap();
             assert!(ticket.qr.contains("<svg"));
@@ -373,7 +491,7 @@ mod tests {
             let page = request(&ticket, None);
             assert!(page.contains("Open transfer") && !page.contains(note));
             assert!(request(&ticket, Some("invalid")).contains("403 Forbidden"));
-            let token = active().lock().unwrap().token.clone();
+            let token = active().lock().unwrap().token.clone().unwrap();
             let data = request(&ticket, Some(&ticket.code));
             assert!(data.ends_with(note) && data.contains("text/plain"));
             assert_eq!(
@@ -381,7 +499,7 @@ mod tests {
                 Err(StatusCode::GONE)
             );
             let ticket = new().await.unwrap();
-            let token = active().lock().unwrap().token.clone();
+            let token = active().lock().unwrap().token.clone().unwrap();
             assert!(request(&ticket, Some(&token)).ends_with(note));
             assert_eq!(
                 active().lock().unwrap().claim(&ticket.code),

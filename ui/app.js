@@ -5,19 +5,58 @@ const save = $('#save')
 const ticket = $('#ticket')
 let poll
 let offline = false
+let recipient = false
+const internet = $('#internet')
+const connect = $('#connect')
+let sharing = false
+function confirmInternet() {
+  connect.disabled = false
+  connect.textContent = 'Create internet link'
+  internet.showModal()
+  return new Promise(resolve => {
+    connect.onclick = () => {
+      connect.disabled = true
+      connect.textContent = 'Connecting…'
+      resolve(true)
+    }
+    internet.onclose = () => {
+      if (sharing) invoke('cancel')
+      resolve(false)
+    }
+  })
+}
+function endConnect() {
+  sharing = false
+  internet.onclose = null
+  internet.close()
+}
+$('#copy-link').onclick = () => {
+  $('#link').select()
+  $('#copy-link').textContent = document.execCommand('copy') ? 'Copied' : 'Copy manually'
+}
+$('#reveal').onclick = () => {
+  const code = $('#ticket strong')
+  code.hidden = !code.hidden
+  $('#reveal').textContent = code.hidden ? 'Show OTP' : 'Hide OTP'
+}
 const direct = $('#direct')
 direct.onclose = () => $('#direct img').removeAttribute('src')
-function selectMode(value) {
+function selectMode(value, other = false) {
+  recipient = other
+  $('#someone').setAttribute('aria-pressed', String(other))
+  $('#send-photo').textContent = other ? 'Continue to internet share' : 'Share over Wi-Fi'
+  $('#preview img + p').textContent = other ? 'The original photo may include location data. This transfer uses the internet.' : 'The original file may include location data. Only share on trusted Wi-Fi.'
   offline = value
-  $('#network').setAttribute('aria-pressed', String(!value))
+  $('#network').setAttribute('aria-pressed', String(!value && !other))
   $('#offline').setAttribute('aria-pressed', String(value))
   update()
 }
 $('#network').onclick = () => selectMode(false)
+$('#someone').onclick = () => selectMode(false, true)
 $('#offline').onclick = () => selectMode(true)
 function update() {
   const size = new TextEncoder().encode(editor.value).length
-  $('#hint').textContent = offline ? size + ' / 512 bytes' : 'Same trusted Wi-Fi'
+  $('#hint').textContent = offline ? size + ' / 512 bytes' : recipient ? 'Internet · OTP' : 'Same trusted Wi-Fi'
   $('#hint').classList.toggle('over', offline && size > 512)
   const length = Array.from(editor.value).length
   const words = (editor.value.match(/\S+/g) || []).length
@@ -42,12 +81,14 @@ ticket.onclose = () => {
   invoke('cancel')
   $('#ticket img').removeAttribute('src')
   $('#ticket strong').textContent = ''
+  $('#link').value = ''
+  $('#url').textContent = ''
   editor.focus()
 }
 async function refresh() {
-  const [state, seconds] = await invoke('status')
+  const [state, seconds, attempts] = await invoke('status')
   if (state === 'waiting') {
-    $('#timer').textContent = 'Single use · Expires in ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+    $('#timer').textContent = (ticket.dataset.remote === 'true' ? attempts + (attempts === 1 ? ' try left' : ' tries left') : 'Single use') + ' · Expires in ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
     return
   }
   clearInterval(poll)
@@ -77,6 +118,9 @@ save.onclick = () => shareText(false)
 clipboard.onclick = () => shareText(true)
 async function shareText(fromClipboard) {
   const useOffline = offline
+  const sendOther = recipient
+  $('#choose').disabled = true
+  $('.transfer').inert = true
   clipboard.disabled = true
   save.disabled = true
   editor.readOnly = true
@@ -89,11 +133,20 @@ async function shareText(fromClipboard) {
       direct.showModal()
       return
     }
-    showTicket(await invoke('share', { note }), fromClipboard ? 'Scan for clipboard text' : 'Scan to open', 'text')
+    if (sendOther && !await confirmInternet()) return
+    sharing = sendOther
+    const result = await invoke('share', { note, recipient:sendOther })
+    if (sendOther && !internet.open) { sharing = false; return invoke('cancel') }
+    endConnect()
+    showTicket(result, fromClipboard ? 'Scan for clipboard text' : 'Scan to open', 'text')
   } catch (error) {
+    if (sharing && !internet.open) { sharing = false; return }
+    endConnect()
     $('#error p').textContent = String(error)
     $('#error').showModal()
   } finally {
+    $('#choose').disabled = false
+    $('.transfer').inert = false
     clipboard.disabled = false
     editor.readOnly = false
     update()
@@ -134,6 +187,15 @@ if (!/Mac/.test(navigator.platform)) $('kbd').textContent = 'Ctrl S'
 
 function showTicket({url, code, qr}, title, kind) {
     ticket.dataset.kind = kind
+    ticket.dataset.remote = String(recipient)
+    $('#remote').hidden = !recipient
+    $('#local-tip').hidden = recipient
+    $('#ticket strong').hidden = recipient
+    $('#link').value = recipient ? url : ''
+    $('#copy-link').textContent = 'Copy link'
+    $('#reveal').textContent = 'Show OTP'
+    $('#scan-tip').textContent = recipient ? 'Send the link or QR. Give the OTP separately.' : 'Use your phone’s camera on the same Wi-Fi.'
+    if (recipient) title = 'One-time internet link'
     $('#url').textContent = url
     $('#ticket img').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr)
     $('#ticket strong').textContent = code
@@ -141,6 +203,7 @@ function showTicket({url, code, qr}, title, kind) {
     $('#ticket h2').textContent = title
     $('#timer').textContent = 'Single use · Expires in 5:00'
     ticket.showModal()
+    refresh()
     poll = setInterval(refresh, 1000)
 }
 
@@ -185,11 +248,26 @@ sendPhoto.onclick = async () => {
   try {
     const bytes = await file.arrayBuffer()
     if (!preview.open) return
-    const result = await invoke('share_photo', bytes)
-    if (!preview.open) return invoke('cancel')
+    if (recipient && !await confirmInternet()) {
+      sendPhoto.disabled = false
+      return
+    }
+    sharing = recipient
+    const result = await invoke('share_photo', bytes, { headers: { 'x-quickdrop-recipient': recipient ? 'other' : 'self' } })
+    if (!preview.open || (recipient && !internet.open)) {
+      sendPhoto.disabled = false
+      return invoke('cancel')
+    }
+    endConnect()
     preview.close()
     showTicket(result, 'Scan for photo', 'photo')
   } catch (error) {
+    if (sharing && !internet.open) {
+      sendPhoto.disabled = false
+      sharing = false
+      return
+    }
+    endConnect()
     if (preview.open) {
       preview.close()
       photoError(error)

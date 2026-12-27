@@ -55,6 +55,18 @@
       find('#ticket .close').click()
       await wait()
     }
+    find('#someone').click()
+    find('#save').click()
+    await until(() => find('#internet').open)
+    find('#connect').click()
+    await until(() => find('#ticket').open)
+    if (!find('strong').hidden || find('#link').value.includes('#')) throw Error('Exposed OTP')
+    find('#reveal').click()
+    if (find('strong').hidden || !/^\d{6}$/.test(find('strong').textContent)) throw Error('OTP reveal')
+    await call('phone_test',{input:find('#link').value + ' ' + find('strong').textContent})
+    await until(() => find('#ticket h2').textContent === 'Note opened')
+    find('#ticket .close').click()
+    await wait()
     const canvas = document.createElement('canvas')
     canvas.width = 42
     canvas.height = 25
@@ -65,6 +77,8 @@
     find('#file').dispatchEvent(new Event('change'))
     await until(() => find('#preview').open && !find('#send-photo').disabled)
     find('#send-photo').click()
+    await until(() => find('#internet').open)
+    find('#connect').click()
     await until(() => find('#ticket').open)
     await call('phone_test',{input:find('#url').textContent + ' ' + find('strong').textContent})
     await until(() => find('#ticket h2').textContent === 'Photo claimed')

@@ -35,11 +35,19 @@ async function openNote(key){
  $('#title').textContent='Opening…'
  message.textContent=''
  try{
- const res=await fetch('/claim',{method:'POST',body:key,signal:AbortSignal.timeout(90000)})
+ const res=await fetch(location.pathname.replace(/\/$/,'')+'/claim',{method:'POST',body:key,signal:AbortSignal.timeout(90000)})
  if(res.status===403){
  form.hidden=false
  $('#title').textContent='Check your code'
- message.textContent='That code didn’t match. Try again.'
+ const left=Number(await res.text())
+ $('#code').value=''
+ $('#code').focus()
+ message.textContent='Incorrect code. '+left+(left===1?' attempt left.':' attempts left.')
+ return
+ }
+ if(res.status===410){
+ $('#title').textContent='Transfer closed'
+ message.textContent='This transfer is no longer available. Ask the sender to share again.'
  return
  }
  if(!res.ok)throw Error()
@@ -58,7 +66,7 @@ async function openNote(key){
  $('section').hidden=false
  }catch{
  $('#title').textContent='Transfer unavailable'
- message.textContent='Check your Wi-Fi and share again on your computer.'
+ message.textContent='Check your connection or ask for a new link.'
  }
 }
 form.onsubmit=e=>{e.preventDefault();openNote($('#code').value)}
@@ -71,5 +79,5 @@ $('#copy').onclick=async()=>{
  }catch{message.textContent='Use Copy in the selection menu.'}
 }
 const key=location.hash.slice(1)
-if(key){history.replaceState(null,'','/');openNote(key)}
+if(key && location.pathname==='/'){history.replaceState(null,'','/');openNote(key)}
 </script></html>

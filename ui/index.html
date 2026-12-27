@@ -43,7 +43,8 @@
 <footer>
 <div class="transfer">
 <div class="themes" role="group" aria-label="Transfer mode">
-<button id="network" aria-pressed="true"><svg><use href="#wifi"/></svg>Wi-Fi</button>
+<button id="network" aria-pressed="true"><svg><use href="#wifi"/></svg>Myself</button>
+<button id="someone" aria-pressed="false">Someone</button>
 <button id="offline" aria-pressed="false"><svg><use href="#qr"/></svg>Offline QR</button>
 </div>
 <span id="hint">Same trusted Wi-Fi</span>
@@ -55,7 +56,8 @@
 <h2>How it works</h2>
 <p id="mac-help" hidden>Press <b>⌘⇧D</b> to bring QuickDrop forward while it’s running. Closing the window stops sharing and hides the app. Quit with ⌘Q.</p>
 <p><b>Offline QR</b> puts up to 512 UTF-8 bytes directly into a QR code. Use a scanner that displays text. Copies of the QR remain readable.</p>
-<p><b>Wi-Fi</b></p>
+<p><b>Someone</b> creates a temporary internet link through Cloudflare. Share the OTP separately. Two wrong attempts cancel the transfer.</p>
+<p><b>Myself · Wi-Fi</b></p>
 <p>1. Connect your computer and phone to the same trusted Wi-Fi network.</p>
 <p>2. Type a note and choose <b>Save &amp; share</b>. <span id="clip-help" hidden>Or choose <b>Share clipboard</b> to send copied text without changing your note.</span> Keep QuickDrop open.</p>
 <p>3. Scan the QR code with your phone’s camera, or open the displayed address in your browser and enter the six digits.</p>
@@ -77,12 +79,23 @@
 <p>No Wi-Fi needed. Anyone with a copy of this code can read it, even after you close it.</p>
 <button class="close">Back to note</button>
 </dialog>
+<dialog id="internet">
+<h2>Send to someone</h2>
+<p>Anyone with the link and your six-digit OTP can receive this once. Two wrong attempts close the link.</p>
+<p>Internet beta uses Cloudflare Quick Tunnels. Cloudflare handles the data. Avoid sensitive content and keep QuickDrop open.</p>
+<button id="connect" class="primary">Create internet link</button>
+<button class="close">Cancel</button>
+</dialog>
 <dialog id="ticket">
 <h2>Scan to open</h2>
 <section>
-<p>Use your phone’s camera on the same Wi-Fi.</p>
+<p id="scan-tip">Use your phone’s camera on the same Wi-Fi.</p>
 <img alt="One-time QR code" width="208" height="208">
-<p>Or visit <b id="url"></b><br>and enter this code</p>
+<p id="local-tip">Or visit <b id="url"></b><br>and enter this code</p>
+<div id="remote" hidden>
+<input readonly aria-label="Internet link" id="link">
+<div class="actions"><button id="copy-link">Copy link</button><button id="reveal">Show OTP</button></div>
+</div>
 <strong></strong>
 </section>
 <p id="timer" role="status"></p>

@@ -38,7 +38,8 @@ let script = """
    const img = document.querySelector('img'), link = document.querySelector('a')
    return img.naturalWidth === 42 && img.naturalHeight === 25 && link.href === img.src && link.download === 'QuickDrop.png'
  }
- return document.querySelector('textarea').value === 'Hello 🍃\\n<plain text>' &&
+ const expected = location.pathname !== '/' ? 'Keep this draft' : 'Hello 🍃\\n<plain text>'
+ return document.querySelector('textarea').value === expected &&
  !document.querySelector('section').hidden && !location.hash &&
  document.documentElement.scrollWidth <= innerWidth
 })()

@@ -4,7 +4,7 @@
 
 <p align="center">
   Send a note, link, or photo to your phone with a scan.<br>
-  No account, cloud upload, or companion app required.
+  No account or companion app required. Choose a local transfer or an internet link.
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@ The Mac app is ad-hoc signed and not notarized by Apple. The Windows installer i
 **Sending a longer note or a photo?** Use Wi-Fi:
 
 1. Connect your computer and phone to the **same trusted Wi-Fi** network.
-2. Select **Wi-Fi**, paste a note, and click **Save & share**. For a photo, click **Photo**, review the preview, then choose **Share over Wi-Fi**.
+2. Select **Myself**, paste a note, and click **Save & share**. For a photo, click **Photo**, review the preview, then choose **Share over Wi-Fi**.
 3. Keep QuickDrop open. Scan the QR code with your phone’s camera, or open the displayed address (including `http://` and the port) and enter the six digits.
 4. Tap **Copy text** or **Download photo** before refreshing or leaving the page. If needed, press and hold the image to save it.
 
@@ -46,6 +46,14 @@ The Mac app is ad-hoc signed and not notarized by Apple. The Windows installer i
 
 > [!TIP]
 > **Save & share** creates a snapshot in memory, not a file. Sharing a photo or clipboard text leaves your draft untouched. Choose **Back to note** to stop an active Wi-Fi transfer.
+
+## Send to someone over the internet (beta)
+
+1. Select **Someone**, then choose a note, clipboard text on Mac, or a photo. Confirm **Create internet link**.
+2. Send the link or QR to the recipient. Choose **Show OTP** and give them the six digits separately, for example by voice.
+3. Keep QuickDrop open. The recipient enters the OTP in their browser. The link closes after one successful claim, two incorrect attempts across all devices, five minutes, or cancellation. Start a new share to try again.
+
+The link and QR exclude the OTP. Anyone who has both can claim the transfer. QuickDrop uses [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) for this experimental feature. The connection uses HTTPS and Cloudflare processes the traffic, including the OTP and file contents. Avoid secrets. Temporary links may take a few seconds to become reachable. **Myself** and **Offline QR** do not use the tunnel.
 
 ## Shortcuts
 
@@ -116,5 +124,7 @@ On macOS, quit QuickDrop and run `./test-mac.sh` with the Swift compiler install
 | `./package-mac.sh` | Ad-hoc signed `QuickDrop.app` for the host architecture. Quit QuickDrop first. |
 | `./package-dmg.sh` | Builds and verifies the macOS disk image. |
 | `./package-windows.sh` | Builds the x64 NSIS installer with the matching WebView2 loader DLL. |
+
+Packaging scripts fetch checksum-pinned cloudflared binaries (Apple Silicon or Windows x64) into the build cache. For development run `./packaging/tunnel.sh mac` or `./packaging/tunnel.sh windows` before using internet sharing. The opt-in live sample test uses a public tunnel and is excluded from regular tests.
 
 For Windows packaging, install the `x86_64-pc-windows-gnu` Rust target, MinGW-w64 cross tools, and NSIS 3. Make sure the linker, resource compiler, `dlltool`, and `makensis` are on `PATH`.

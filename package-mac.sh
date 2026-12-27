@@ -1,9 +1,13 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/src-tauri"
+../packaging/tunnel.sh mac
 cargo build --locked --release
 bundle=../QuickDrop.app
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+cp target/tunnel/cloudflared "$bundle/Contents/MacOS/cloudflared.new"
+mv -f "$bundle/Contents/MacOS/cloudflared.new" "$bundle/Contents/MacOS/cloudflared"
+cp target/tunnel/LICENSE "$bundle/Contents/Resources/cloudflared-LICENSE.txt"
 cp target/release/quickdrop "$bundle/Contents/MacOS/QuickDrop.new"
 mv -f "$bundle/Contents/MacOS/QuickDrop.new" "$bundle/Contents/MacOS/QuickDrop"
 strip -x "$bundle/Contents/MacOS/QuickDrop"
