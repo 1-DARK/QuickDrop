@@ -390,6 +390,7 @@ fn main() {
 #[cfg(not(feature = "smoke"))]
 fn main() {
     builder()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             share,
             share_photo,
@@ -399,7 +400,7 @@ fn main() {
             clipboard_text,
             shortcut_active,
             updates::check_update,
-            updates::download_update
+            updates::install_update
         ])
         .build(tauri::generate_context!())
         .expect("QuickDrop failed to launch")

@@ -12,10 +12,14 @@ let sharing = false
 
 let dismissedVersion
 let availableVersion
-async function checkUpdate() {
+const confirmUpdate = $('#confirm-update')
+let installing = false
+async function checkUpdate(skipVersion) {
+  if (installing) return
   const version = await invoke('check_update').catch(() => null)
-  if (!version || version === dismissedVersion) return
+  if (!version || version === dismissedVersion || version === skipVersion || installing || confirmUpdate.open) return
   availableVersion = version
+  $('#download-update').textContent = 'Update now'
   $('#update-message').textContent = `QuickDrop ${version} is available.`
   $('#update').hidden = false
 }
@@ -23,12 +27,25 @@ $('#dismiss-update').onclick = () => {
   dismissedVersion = availableVersion
   $('#update').hidden = true
 }
-$('#download-update').onclick = async () => {
+$('#download-update').onclick = () => {
+  $('#update-title').textContent = `Install QuickDrop ${availableVersion}?`
+  confirmUpdate.showModal()
+}
+$('#install-update').onclick = async () => {
+  installing = true
+  confirmUpdate.close()
+  $('main').inert = true
+  $('#download-update').disabled = $('#dismiss-update').disabled = true
+  $('#update-message').textContent = 'Downloading and verifying update…'
   try {
-    await invoke('download_update')
-    $('#update-message').textContent = 'After downloading, quit QuickDrop and run the installer.'
-  } catch {
-    $('#update-message').textContent = 'Couldn’t open your browser. Try again.'
+    await invoke('install_update', { version: availableVersion })
+  } catch (error) {
+    installing = false
+    $('main').inert = false
+    $('#download-update').disabled = $('#dismiss-update').disabled = false
+    $('#update-message').textContent = String(error)
+    $('#download-update').textContent = 'Retry'
+    checkUpdate(availableVersion)
   }
 }
 checkUpdate()
@@ -180,7 +197,7 @@ async function shareText(fromClipboard) {
 document.onkeydown = event => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
     event.preventDefault()
-    if (!$('dialog[open]')) save.click()
+    if (!installing && !$('dialog[open]')) save.click()
   }
 }
 update()

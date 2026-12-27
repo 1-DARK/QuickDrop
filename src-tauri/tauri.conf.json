@@ -1,12 +1,20 @@
 {
   "productName":"QuickDrop",
-  "version":"0.1.1",
+  "version":"0.1.2",
   "identifier":"app.quickdrop.notepad",
   "build":{"frontendDist":"../ui"},
   "app":{
     "withGlobalTauri":true,
     "windows":[{"title":"QuickDrop","width":820,"height":610,"minWidth":560,"minHeight":480}],
     "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"}
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/1-DARK/QuickDrop/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4NkI0NTEyMzAxM0UxQUYKUldTdjRSTXdFa1ZyV05LU2RxU1lyZEIxa1luR2ZJUXhFdGd3TXVZbERUK0JhNHNVZ3RWb2hBMTkK",
+      "requireSignedVersion": true,
+      "windows": {"installMode": "basicUi"}
+    }
   },
   "bundle":{"icon":["icons/icon.png","icons/icon.ico"]}
 }

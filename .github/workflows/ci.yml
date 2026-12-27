@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS tests and lint
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check JavaScript and packaging scripts
+        run: |
+          node --check ui/app.js
+          node --check src-tauri/smoke/desktop.js
+          node --check packaging/sign-updates.mjs
+          for script in package-*.sh test-mac.sh packaging/*.sh; do sh -n "$script"; done
+      - name: Check formatting and lint Rust
+        working-directory: src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Run Rust tests and desktop and phone smoke tests
+        run: ./test-mac.sh
+
+  windows:
+    name: Windows x64 tests
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml

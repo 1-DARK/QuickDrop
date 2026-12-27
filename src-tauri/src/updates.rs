@@ -1,66 +1,59 @@
 use semver::Version;
-use serde::Deserialize;
 use std::time::Duration;
+use tauri_plugin_updater::{Update, UpdaterExt};
 
-const LATEST: &str = "https://api.github.com/repos/1-DARK/QuickDrop/releases/latest";
+fn newer_stable(current: &Version, candidate: &Version) -> bool {
+    candidate.pre.is_empty() && candidate.cmp_precedence(current).is_gt()
+}
 
-fn installer() -> Option<&'static str> {
-    match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("macos", "aarch64") => Some("QuickDrop-arm64.dmg"),
-        ("windows", "x86_64") => Some("QuickDrop-Setup-x64.exe"),
-        _ => None,
+async fn latest(app: &tauri::AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
+    // Only packaged builds on supported targets may replace themselves.
+    if cfg!(debug_assertions)
+        || !cfg!(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        ))
+    {
+        return Ok(None);
     }
-}
-
-#[derive(Deserialize)]
-struct Release {
-    tag_name: String,
-    assets: Vec<Asset>,
-}
-
-#[derive(Deserialize)]
-struct Asset {
-    name: String,
-}
-
-impl Release {
-    fn update(&self, current: &Version, filename: &str) -> Option<String> {
-        let tag = self.tag_name.strip_prefix('v').unwrap_or(&self.tag_name);
-        let version = Version::parse(tag).ok()?;
-        (version.pre.is_empty()
-            && version.cmp_precedence(current).is_gt()
-            && self.assets.iter().any(|asset| asset.name == filename))
-        .then(|| version.to_string())
+    #[cfg(target_os = "macos")]
+    if !std::env::current_exe()?.ends_with("QuickDrop.app/Contents/MacOS/QuickDrop") {
+        return Ok(None);
     }
+    app.updater_builder()
+        .timeout(Duration::from_secs(180))
+        .version_comparator(|current, release| newer_stable(&current, &release.version))
+        .build()?
+        .check()
+        .await
 }
 
 #[tauri::command]
 pub async fn check_update(app: tauri::AppHandle) -> Option<String> {
-    let filename = installer()?;
-    let release = reqwest::Client::builder()
-        .user_agent("QuickDrop")
-        .timeout(Duration::from_secs(10))
-        .build()
-        .ok()?
-        .get(LATEST)
-        .send()
+    latest(&app)
         .await
-        .ok()?
-        .error_for_status()
-        .ok()?
-        .json::<Release>()
-        .await
-        .ok()?;
-    release.update(&app.package_info().version, filename)
+        .ok()
+        .flatten()
+        .map(|update| update.version)
 }
 
 #[tauri::command]
-pub fn download_update() -> Result<(), ()> {
-    let filename = installer().ok_or(())?;
-    open::that(format!(
-        "https://github.com/1-DARK/QuickDrop/releases/latest/download/{filename}"
-    ))
-    .map_err(|_| ())
+pub async fn install_update(app: tauri::AppHandle, version: String) -> Result<(), &'static str> {
+    // Recheck the manifest; never accept a download URL or signature from the webview.
+    let update = latest(&app)
+        .await
+        .map_err(|_| "Could not check for updates.")?
+        .filter(|update| update.version == version)
+        .ok_or("Release changed. Check again.")?;
+    let bytes = update
+        .download(|_, _| {}, || {})
+        .await
+        .map_err(|_| "Could not download or verify the update.")?;
+    // Windows exits into NSIS; macOS returns after replacing the bundle.
+    update
+        .install(bytes)
+        .map_err(|_| "Could not install the update.")?;
+    app.restart()
 }
 
 #[cfg(test)]
@@ -68,22 +61,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_newer_stable_releases_with_matching_installer() {
+    fn only_newer_stable_versions() {
         let current = Version::new(0, 9, 0);
-        let mut release = Release {
-            tag_name: "v0.10.0".into(),
-            assets: vec![Asset {
-                name: "app.dmg".into(),
-            }],
-        };
-        assert_eq!(
-            release.update(&current, "app.dmg").as_deref(),
-            Some("0.10.0")
-        );
-        assert_eq!(release.update(&current, "app.exe"), None);
-        for tag in ["0.8.0", "v0.9.0", "0.9.0+build", "v1.0.0-beta.1", "invalid"] {
-            release.tag_name = tag.into();
-            assert_eq!(release.update(&current, "app.dmg"), None);
+        assert!(newer_stable(&current, &Version::new(0, 10, 0)));
+        for tag in ["0.8.0", "0.9.0", "0.9.0+build", "1.0.0-beta.1"] {
+            assert!(!newer_stable(&current, &Version::parse(tag).unwrap()));
         }
     }
 }

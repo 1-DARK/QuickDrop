@@ -27,7 +27,9 @@ The Mac app is ad-hoc signed and not notarized by Apple. The Windows installer i
 
 ### Updates
 
-On Apple Silicon Macs and Windows x64, QuickDrop checks GitHub Releases at launch and every six hours while running. This sends a request to GitHub, not your notes or photos. If a newer stable version has an installer for your platform, choose **Download update** to open it in your browser. Save any draft elsewhere, quit QuickDrop, then install the download as above. **Later** hides that version until you restart QuickDrop.
+Starting with **v0.1.2**, QuickDrop checks GitHub Releases at launch and every six hours on Apple Silicon Macs and Windows x64. Only the update request goes to GitHub, not your notes or photos. Choose **Update now**, copy any draft elsewhere, then confirm **Install update**. QuickDrop downloads the update and verifies its signature and version before closing. On Mac it restarts automatically. On Windows, follow the setup prompts. **Later** hides that version until you restart QuickDrop.
+
+If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the downloads above. Updater signatures are separate from Apple notarization and Windows code signing.
 
 ## First transfer
 
@@ -133,11 +135,16 @@ Packaging scripts fetch checksum-pinned cloudflared binaries (Apple Silicon or W
 
 For Windows packaging, install the `x86_64-pc-windows-gnu` Rust target, MinGW-w64 cross tools, and NSIS 3. Make sure the linker, resource compiler, `dlltool`, and `makensis` are on `PATH`.
 
-### Publishing a release
+### CI and releases
 
-Build both installers on Apple Silicon from a clean, pushed commit. With `7zz` and the GitHub CLI installed, verify the builds and publish them together. Replace `vX.Y.Z` with the app version. Keep the filenames stable so the latest-release links continue to work. The generated `dist/` directory stays local.
+[CI](.github/workflows/ci.yml) runs on pull requests and pushes to `main`. It checks JavaScript and shell syntax, Rust formatting and Clippy, runs Rust tests on macOS and Windows, and runs the desktop and phone smoke tests on macOS. These jobs have read-only repository access and do not receive the signing key.
 
-```sh
-./packaging/verify.sh && gh release create vX.Y.Z --target "$(git rev-parse HEAD)" --generate-notes \
-  dist/QuickDrop-arm64.dmg dist/QuickDrop-Setup-x64.exe dist/SHA256SUMS
-```
+**One-time setup:** In GitHub **Settings → Environments**, create `release`. Restrict deployments to `main` and configure required reviewers if desired. Store the contents of the existing `~/.tauri/quickdrop.key` as the environment secret `TAURI_SIGNING_PRIVATE_KEY`. Back up the key securely outside Git. Existing installs trust only the public key in `src-tauri/tauri.conf.json`.
+
+**To publish:**
+
+1. Update `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `package-mac.sh` and `packaging/windows.nsi` together. Merge the changes into `main`.
+2. Open **Actions → Release → Run workflow**. Select `main` and enter the version without `v` (for example, `0.1.2`). Do not create the tag first.
+3. Approve the `release` deployment if required. The [release workflow](.github/workflows/release.yml) checks the version, reruns CI on the selected commit, builds and verifies both installers, signs the updates, and tests the signatures in `latest.json`. Only then can the publish job create the tag and GitHub Release. Pushes alone never publish.
+
+For a local packaging check, build both installers on Apple Silicon and run `node packaging/sign-updates.mjs` with `7zz` and `npx` available. This uses `~/.tauri/quickdrop.key` and its `.pub` file by default and writes to `dist/` without publishing.

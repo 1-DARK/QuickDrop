@@ -25,7 +25,7 @@
 </header>
 <div id="update" hidden>
 <span id="update-message" role="status"></span>
-<button id="download-update" class="primary">Download update</button>
+<button id="download-update" class="primary">Update now</button>
 <button id="dismiss-update">Later</button>
 </div>
 <main>
@@ -57,6 +57,11 @@
 <button class="primary" id="save" disabled><svg><use href="#qr"/></svg>Save &amp; share <kbd>⌘ S</kbd></button>
 </footer>
 </main>
+<dialog id="confirm-update" aria-labelledby="update-title">
+<h2 id="update-title">Install update?</h2>
+<p>QuickDrop will download and verify the update, then close to install it. Your draft won’t be saved. Copy it elsewhere before continuing.</p>
+<div class="actions"><button class="close" autofocus>Cancel</button><button id="install-update" class="primary">Install update</button></div>
+</dialog>
 <dialog id="info">
 <h2>How it works</h2>
 <p id="mac-help" hidden>Press <b>⌘⇧D</b> to bring QuickDrop forward while it’s running. Closing the window stops sharing and hides the app. Quit with ⌘Q.</p>

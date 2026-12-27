@@ -1,0 +1,115 @@
+name: Release
+run-name: Release v${{ inputs.version }} from ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version in main (for example 0.1.2, without v)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quickdrop-release
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require main and a new, matching stable version
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo 'Select main to release'; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          test "$(jq -r .version src-tauri/tauri.conf.json)" = "$VERSION"
+          cargo metadata --manifest-path src-tauri/Cargo.toml --locked --no-deps --format-version 1 |
+            jq -e --arg v "$VERSION" '.packages[0].version == $v'
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          dpkg --compare-versions "$VERSION" gt "${latest#v}" || { echo "Not newer than $latest"; exit 1; }
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION"; then
+            echo 'Release tag already exists'; exit 1
+          else
+            test "$?" = 2
+          fi
+
+  checks:
+    needs: preflight
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    needs: checks
+    runs-on: macos-15
+    environment: release
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cross-build tools
+        run: |
+          test "$(uname -m)" = arm64
+          rustup target add x86_64-pc-windows-gnu
+          brew install mingw-w64 makensis sevenzip
+      - name: Build both installers
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+        run: |
+          ./package-dmg.sh
+          ./package-windows.sh
+      - name: Verify installers, sign updates and test the signed manifest
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          : "${SIGNING_KEY:?Set TAURI_SIGNING_PRIVATE_KEY in the release environment}"
+          umask 077
+          export TAURI_SIGNING_PRIVATE_KEY_PATH="$RUNNER_TEMP/quickdrop.key"
+          trap 'rm -f "$TAURI_SIGNING_PRIVATE_KEY_PATH" "$TAURI_SIGNING_PRIVATE_KEY_PATH.pub"' EXIT
+          printf '%s' "$SIGNING_KEY" > "$TAURI_SIGNING_PRIVATE_KEY_PATH"
+          unset SIGNING_KEY
+          node -p "require('./src-tauri/tauri.conf.json').plugins.updater.pubkey" > "$TAURI_SIGNING_PRIVATE_KEY_PATH.pub"
+          node packaging/sign-updates.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-release
+          retention-days: 2
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            dist/QuickDrop-arm64.dmg
+            dist/QuickDrop-Setup-x64.exe
+            dist/QuickDrop.app.tar.gz
+            dist/SHA256SUMS
+            dist/latest.json
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-release
+          path: dist
+      - name: Publish the tested commit and its verified assets
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          sha256sum --check SHA256SUMS
+          jq -e --arg v "$VERSION" '.version == $v' latest.json
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "QuickDrop v$VERSION" --generate-notes \
+            QuickDrop-arm64.dmg QuickDrop-Setup-x64.exe SHA256SUMS QuickDrop.app.tar.gz latest.json
