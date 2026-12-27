@@ -1,4 +1,5 @@
 /src-tauri/target/
 .DS_Store
 /QuickDrop.app/
+/dist/
 /src-tauri/gen/

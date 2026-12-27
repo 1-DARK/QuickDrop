@@ -8,8 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/1-DARK/QuickDrop/raw/refs/heads/main/dist/QuickDrop-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon-08765b?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS (Apple Silicon)"></a>
-  <a href="https://github.com/1-DARK/QuickDrop/raw/refs/heads/main/dist/QuickDrop-Setup-x64.exe"><img src="https://img.shields.io/badge/Windows-x64-08765b?style=for-the-badge" alt="Download for Windows x64"></a>
+  <a href="https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon-08765b?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS (Apple Silicon)"></a>
+  <a href="https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe"><img src="https://img.shields.io/badge/Windows-x64-08765b?style=for-the-badge" alt="Download for Windows x64"></a>
 </p>
 
 <p align="center">
@@ -20,10 +20,10 @@
 
 | Platform | Download | Setup |
 | :--- | :--- | :--- |
-| macOS · Apple Silicon | [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/raw/refs/heads/main/dist/QuickDrop-arm64.dmg) | Quit any running copy, open the disk image, and drag **QuickDrop** into **Applications**. |
-| Windows · x64 | [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/raw/refs/heads/main/dist/QuickDrop-Setup-x64.exe) | Run the installer for your user account, then open **QuickDrop** from Start. Requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
+| macOS · Apple Silicon | [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg) | Quit any running copy, open the disk image, and drag **QuickDrop** into **Applications**. |
+| Windows · x64 | [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe) | Run the installer for your user account, then open **QuickDrop** from Start. Requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 
-The Mac app is ad-hoc signed and not notarized by Apple. The Windows installer is unsigned. You can check both downloads against the [SHA-256 checksums](dist/SHA256SUMS).
+The Mac app is ad-hoc signed and not notarized by Apple. The Windows installer is unsigned. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
 
 ## First transfer
 
@@ -128,3 +128,12 @@ On macOS, quit QuickDrop and run `./test-mac.sh` with the Swift compiler install
 Packaging scripts fetch checksum-pinned cloudflared binaries (Apple Silicon or Windows x64) into the build cache. For development run `./packaging/tunnel.sh mac` or `./packaging/tunnel.sh windows` before using internet sharing. The opt-in live sample test uses a public tunnel and is excluded from regular tests.
 
 For Windows packaging, install the `x86_64-pc-windows-gnu` Rust target, MinGW-w64 cross tools, and NSIS 3. Make sure the linker, resource compiler, `dlltool`, and `makensis` are on `PATH`.
+
+### Publishing a release
+
+Build both installers on Apple Silicon from a clean, pushed commit. With `7zz` and the GitHub CLI installed, verify the builds and publish them together. Replace `vX.Y.Z` with the app version. Keep the filenames stable so the latest-release links continue to work. The generated `dist/` directory stays local.
+
+```sh
+./packaging/verify.sh && gh release create vX.Y.Z --target "$(git rev-parse HEAD)" --generate-notes \
+  dist/QuickDrop-arm64.dmg dist/QuickDrop-Setup-x64.exe dist/SHA256SUMS
+```
