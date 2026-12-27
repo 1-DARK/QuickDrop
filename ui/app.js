@@ -87,7 +87,7 @@ function selectMode(value, other = false) {
   recipient = other
   $('#someone').setAttribute('aria-pressed', String(other))
   $('#send-photo').textContent = other ? 'Continue to internet share' : 'Share over Wi-Fi'
-  $('#preview img + p').textContent = other ? 'The original photo may include location data. This transfer uses the internet.' : 'The original file may include location data. Only share on trusted Wi-Fi.'
+  $('#photo-route').textContent = other ? 'This transfer uses the internet.' : 'Use trusted Wi-Fi.'
   offline = value
   $('#network').setAttribute('aria-pressed', String(!value && !other))
   $('#offline').setAttribute('aria-pressed', String(value))

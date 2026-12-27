@@ -16,6 +16,7 @@ use std::{
 };
 use tokio::{net::TcpListener, sync::oneshot};
 
+mod photo;
 mod tunnel;
 const TTL: Duration = Duration::from_secs(300);
 type Shared = Arc<Mutex<Transfer>>;
@@ -29,26 +30,6 @@ struct Current(
 struct Payload {
     mime: &'static str,
     bytes: Vec<u8>,
-}
-impl Payload {
-    fn photo(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.len() > 10 * 1024 * 1024 {
-            return Err("Choose a photo up to 10 MiB.".into());
-        }
-        let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            "image/png"
-        } else if bytes.starts_with(&[255, 216, 255]) {
-            "image/jpeg"
-        } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-            "image/webp"
-        } else {
-            return Err("Choose a JPEG, PNG or WebP photo.".into());
-        };
-        Ok(Self {
-            mime,
-            bytes: bytes.to_vec(),
-        })
-    }
 }
 struct Transfer {
     payload: Option<Payload>,

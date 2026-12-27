@@ -12,6 +12,8 @@
   <a href="https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe"><img src="https://img.shields.io/badge/Windows-x64-08765b?style=for-the-badge" alt="Download for Windows x64"></a>
 </p>
 
+<img src="docs/scan-flow.png" width="100%" alt="QuickDrop Wi-Fi demo: save a picnic note on the desktop, scan its one-time QR code, then copy the note in the phone browser.">
+
 <p align="center">
   <a href="#install">Install</a> · <a href="#first-transfer">First transfer</a> · <a href="#shortcuts">Shortcuts</a> · <a href="#privacy">Privacy</a> · <a href="#development">Development</a>
 </p>
@@ -76,8 +78,9 @@ Choose **Light**, **Dark**, or **System** in the header. QuickDrop remembers you
 ## Privacy
 
 > [!WARNING]
-> Wi-Fi transfers use **unencrypted local HTTP**. Use a trusted network and avoid sharing secrets. Photos retain their original metadata, which may include location data.
+> Wi-Fi transfers use **unencrypted local HTTP**. Use a trusted network and avoid sharing secrets. QuickDrop v0.1.2 and earlier send the original photo, which may include GPS coordinates.
 
+- **Photos (v0.1.3 and later):** QuickDrop automatically removes embedded location, camera, timestamp and comment data from the shared copy on both Wi-Fi and internet transfers. It preserves display orientation and does not recompress the pixels or change your original. If metadata removal fails, sharing stops. Check the picture itself for visible addresses or other private details.
 - **Wi-Fi:** The QR link and six-digit code unlock the same snapshot. The first successful request consumes it, even if the connection drops before the phone receives the response. Five failed guesses, cancellation, or five minutes also end the transfer.
 - **Offline QR:** QuickDrop starts no server. The code never expires, so a screenshot remains readable after you close the window.
 - **On your computer:** QuickDrop writes no note files. Quitting discards the draft. Stopping a transfer can’t erase a copy already received on a phone.
