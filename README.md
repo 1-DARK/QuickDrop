@@ -58,10 +58,10 @@ If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the download
 ## Send to someone over the internet (beta)
 
 1. Select **Someone**, then choose a note, clipboard text on Mac, or a photo. Confirm **Create internet link**.
-2. Send the link or QR to the recipient. Choose **Show OTP** and give them the six digits separately, for example by voice.
+2. Send the complete link (including everything after `#`) or QR to the recipient. Choose **Show OTP** and give them the six digits separately, for example by voice.
 3. Keep QuickDrop open. The recipient enters the OTP in their browser. The link closes after one successful claim, two incorrect attempts across all devices, five minutes, or cancellation. Start a new share to try again.
 
-The link and QR exclude the OTP. Anyone who has both can claim the transfer. QuickDrop uses [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) for this experimental feature. The connection uses HTTPS and Cloudflare processes the traffic, including the OTP and file contents. Avoid secrets. Temporary links may take a few seconds to become reachable. **Myself** and **Offline QR** do not use the tunnel.
+**Encrypted sharing (v0.1.4 and later):** Check that the link starts with `https://1-dark.github.io/QuickDrop/receive/#v1.` before entering the OTP. The receiver opens in your browser without installing an app. It encrypts the OTP and decrypts the note or photo locally. Anyone with both the link and OTP can claim the transfer. **Myself** and **Offline QR** do not use the tunnel.
 
 ## Shortcuts
 
@@ -78,10 +78,13 @@ Choose **Light**, **Dark**, or **System** in the header. QuickDrop remembers you
 ## Privacy
 
 > [!WARNING]
-> Wi-Fi transfers use **unencrypted local HTTP**. Use a trusted network and avoid sharing secrets. QuickDrop v0.1.2 and earlier send the original photo, which may include GPS coordinates.
+> **Version matters:** v0.1.3 and earlier do not have application-layer encryption. Their local HTTP traffic is readable on the network, and Cloudflare handles plaintext internet transfers. v0.1.2 and earlier also send the original photo, which may include GPS coordinates.
+
+- **Internet (v0.1.4 and later):** End-to-end encryption between QuickDrop and the recipient’s browser protects the code and content from the [Cloudflare relay](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). The relay can still see connection metadata, traffic size and timing, and can interrupt a transfer. GitHub Pages serves the receiver independently. The fragment with the relay address and sender public key is not part of the HTTP request to GitHub. You must trust the receiver site, both devices and the channel used to send the link.
+- **Wi-Fi (v0.1.4 and later):** The same encryption protects against passive monitoring. For offline use the browser still loads the receiver over local HTTP. An active attacker could replace that page and steal the code or content. Use a trusted network only; this is not authenticated HTTPS.
 
 - **Photos (v0.1.3 and later):** QuickDrop automatically removes embedded location, camera, timestamp and comment data from the shared copy on both Wi-Fi and internet transfers. It preserves display orientation and does not recompress the pixels or change your original. If metadata removal fails, sharing stops. Check the picture itself for visible addresses or other private details.
-- **Wi-Fi:** The QR link and six-digit code unlock the same snapshot. The first successful request consumes it, even if the connection drops before the phone receives the response. Five failed guesses, cancellation, or five minutes also end the transfer.
+- **Wi-Fi:** The QR link and six-digit code unlock the same snapshot. The first successful request consumes it, even if the connection drops before the phone receives the response. Two incorrect codes across all devices close the transfer and invalidate the QR link. Start a new share to try again. Cancellation or five minutes also end the transfer.
 - **Offline QR:** QuickDrop starts no server. The code never expires, so a screenshot remains readable after you close the window.
 - **On your computer:** QuickDrop writes no note files. Quitting discards the draft. Stopping a transfer can’t erase a copy already received on a phone.
 
@@ -125,6 +128,12 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
 On macOS, quit QuickDrop and run `./test-mac.sh` with the Swift compiler installed. It runs the Rust tests and opens a temporary Tauri window to check Unicode QR decoding, clipboard sharing, shortcut registration, and both Wi-Fi entry paths in a phone-sized WebKit view. It uses loopback, so it doesn’t test a physical camera, network permissions, or routing between devices.
+
+### Encrypted receiver
+
+Each transfer has a fresh desktop key pair. The browser generates a fresh key pair for each claim. QuickDrop uses NaCl `box` (X25519, XSalsa20 and Poly1305) through RustCrypto `crypto_box` and the bundled [TweetNaCl.js 1.0.3](https://www.npmjs.com/package/tweetnacl/v/1.0.3) `nacl-fast.min.js` ([license](docs/receive/tweetnacl-LICENSE.txt)). The six digits authorize a transfer; they are not an encryption key. The phone sends its public key, a random nonce and an authenticated encrypted claim. The desktop replies with a fresh nonce and authenticated encrypted content including the file type. A verification error stops the transfer without a plaintext fallback.
+
+**Hosting prerequisite for internet shares:** In repository **Settings → Pages**, deploy `main` from `/docs` over HTTPS. Keep `docs/receive/` static and free of analytics or third-party scripts. The release workflow compares the live receiver files with the release commit. Forks must change the receiver URL and allowed origin in Rust and the workflow before distributing. Wi-Fi loads these same files from the desktop and needs no external service.
 
 ### Packaging
 

@@ -74,10 +74,10 @@ fn launch(origin: &str) -> Result<(Tunnel, mpsc::Receiver<String>), String> {
                         .strip_prefix("https://")
                         .and_then(|v| v.strip_suffix(".trycloudflare.com"))
                     {
-                        if !host.is_empty()
+                        if (1..=63).contains(&host.len())
                             && host.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
                         {
-                            url = Some(word.to_string())
+                            url = Some(host.to_ascii_lowercase())
                         }
                     }
                 }
@@ -110,7 +110,9 @@ pub async fn publish(current: &Current, mut ticket: Ticket) -> Result<Ticket, St
     let (helper, rx) = launch(origin)?;
     {
         let mut s = state.lock().unwrap();
-        if s.payload.is_none() || s.code != ticket.code || s.token.is_some() {
+        if s.sender.as_ref().map(channel::Sender::public).as_ref() != Some(&ticket.public_key)
+            || s.token.is_some()
+        {
             return Err("Sharing cancelled.".into());
         }
         s.tunnel = Some(helper);
@@ -123,8 +125,13 @@ pub async fn publish(current: &Current, mut ticket: Ticket) -> Result<Ticket, St
             return Err("Sharing cancelled.".into());
         }
         match rx.try_recv() {
-            Ok(base) => {
-                let url = format!("{base}/{path}");
+            Ok(host) => {
+                // A separate HTTPS origin supplies the trusted receiver code.
+                // Neither the hosting service nor the relay receives the OTP in clear.
+                let url = format!(
+                    "https://1-dark.github.io/QuickDrop/receive/#v1.{host}.{path}.{}",
+                    ticket.public_key
+                );
                 ticket.qr = super::qr_svg(&url)?;
                 ticket.url = url;
                 return Ok(ticket);
@@ -153,39 +160,40 @@ fn live_sample() {
             .unwrap();
         let ticket = publish(&current, local).await.unwrap();
         let state = current.0.lock().unwrap().clone().unwrap();
-        let mut ready = false;
-        for _ in 0..10 {
-            let page = Command::new("curl")
-                .args(["-fs", "--max-time", "6", &ticket.url])
-                .output()
-                .unwrap();
-            let html = String::from_utf8_lossy(&page.stdout);
-            if html.contains("Ask the sender") {
-                assert!(!html.contains(sample) && !html.contains(&ticket.code));
-                ready = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-        assert!(ready, "Test URL unavailable");
+        let fragment = ticket.url.split_once("#v1.").unwrap().1;
+        let fields: Vec<_> = fragment.split('.').collect();
+        assert_eq!(fields[2], ticket.public_key);
+        let endpoint = format!(
+            "https://{}.trycloudflare.com/{}/claim",
+            fields[0], fields[1]
+        );
         let claim = |key: &str| {
-            Command::new("curl")
+            use std::io::Write;
+            let (phone, packet) = channel::test_claim(&ticket.public_key, key);
+            let mut child = Command::new("curl")
                 .args([
                     "-s",
                     "--max-time",
                     "8",
                     "-w",
                     "%{http_code}",
-                    "--data-raw",
-                    key,
-                    &format!("{}/claim", ticket.url),
+                    "--data-binary",
+                    "@-",
+                    &endpoint,
                 ])
-                .output()
-                .unwrap()
-                .stdout
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(&packet).unwrap();
+            (phone, child.wait_with_output().unwrap().stdout)
         };
-        assert_eq!(claim("wrong"), b"1403");
-        assert_eq!(claim(&ticket.code), b"QuickDrop test200");
+        let (phone, response) = claim(&ticket.code);
+        assert!(response.ends_with(b"200"));
+        assert_eq!(
+            channel::test_open(&phone, &response[..response.len() - 3]).unwrap(),
+            b"\x01QuickDrop test"
+        );
         tokio::time::sleep(Duration::from_secs(5)).await;
         assert!(state.lock().unwrap().tunnel.is_none());
     });

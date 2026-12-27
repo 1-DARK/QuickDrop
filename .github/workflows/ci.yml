@@ -21,6 +21,8 @@ jobs:
       - name: Check JavaScript and packaging scripts
         run: |
           node --check ui/app.js
+          node --check docs/receive/receiver.js
+          echo '3ec535c004aeeb225785d8e93fb33bf99f52e399bd7dfc01969b5629baea5131  docs/receive/nacl-fast.min.js' | shasum -a 256 -c -
           node --check src-tauri/smoke/desktop.js
           node --check packaging/sign-updates.mjs
           for script in package-*.sh test-mac.sh packaging/*.sh; do sh -n "$script"; done

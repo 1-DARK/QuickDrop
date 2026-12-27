@@ -66,12 +66,12 @@
 <h2>How it works</h2>
 <p id="mac-help" hidden>Press <b>⌘⇧D</b> to bring QuickDrop forward while it’s running. Closing the window stops sharing and hides the app. Quit with ⌘Q.</p>
 <p><b>Offline QR</b> puts up to 512 UTF-8 bytes directly into a QR code. Use a scanner that displays text. Copies of the QR remain readable.</p>
-<p><b>Someone</b> creates a temporary internet link through Cloudflare. Share the OTP separately. Two wrong attempts cancel the transfer.</p>
+<p><b>Someone</b> creates an end-to-end encrypted internet transfer. Send the full link and the OTP separately.</p>
 <p><b>Myself · Wi-Fi</b></p>
 <p>1. Connect your computer and phone to the same trusted Wi-Fi network.</p>
 <p>2. Type a note and choose <b>Save &amp; share</b>. <span id="clip-help" hidden>Or choose <b>Share clipboard</b> to send copied text without changing your note.</span> Keep QuickDrop open.</p>
 <p>3. Scan the QR code with your phone’s camera, or open the displayed address in your browser and enter the six digits.</p>
-<p>One phone can open the note within five minutes. Transfers use unencrypted local HTTP. Avoid sensitive text. Your note stays in memory until you clear it or quit.</p>
+<p>One phone can open the note within five minutes. Two wrong codes across all devices close the transfer. Wi-Fi encrypts the contents, but the phone page loads over HTTP. Use only trusted networks. Your note stays in memory until you clear it or quit.</p>
 <button class="primary close">Got it</button>
 </dialog>
 <dialog id="preview">
@@ -92,7 +92,7 @@
 <dialog id="internet">
 <h2>Send to someone</h2>
 <p>Anyone with the link and your six-digit OTP can receive this once. Two wrong attempts close the link.</p>
-<p>Internet beta uses Cloudflare Quick Tunnels. Cloudflare handles the data. Avoid sensitive content and keep QuickDrop open.</p>
+<p>Only the recipient’s browser can decrypt the transfer. GitHub Pages serves the receiver, and Cloudflare relays encrypted data. Keep QuickDrop open.</p>
 <button id="connect" class="primary">Create internet link</button>
 <button class="close">Cancel</button>
 </dialog>

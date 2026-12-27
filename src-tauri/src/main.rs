@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use axum::{
+    body::Bytes,
     extract::State,
     http::{header, StatusCode},
     response::Html,
@@ -16,6 +17,7 @@ use std::{
 };
 use tokio::{net::TcpListener, sync::oneshot};
 
+mod channel;
 mod photo;
 mod tunnel;
 const TTL: Duration = Duration::from_secs(300);
@@ -32,6 +34,7 @@ struct Payload {
     bytes: Vec<u8>,
 }
 struct Transfer {
+    sender: Option<channel::Sender>,
     payload: Option<Payload>,
     code: String,
     token: Option<String>,
@@ -44,6 +47,7 @@ struct Transfer {
 impl Transfer {
     fn finish(&mut self, status: &'static str) {
         self.status = status;
+        self.sender = None;
         self.payload = None;
         if let Some(tx) = self.stop.take() {
             let _ = tx.send(());
@@ -75,6 +79,8 @@ impl Transfer {
 
 #[derive(Serialize)]
 struct Ticket {
+    #[serde(skip)]
+    public_key: String,
     url: String,
     code: String,
     qr: String,
@@ -94,22 +100,31 @@ fn address() -> Option<Ipv4Addr> {
         _ => None,
     }
 }
-async fn receive(
-    State(shared): State<Shared>,
-    key: String,
-) -> Result<([(header::HeaderName, &'static str); 3], Vec<u8>), (StatusCode, String)> {
+fn encrypted_claim(shared: &Shared, packet: &[u8]) -> Result<Vec<u8>, (StatusCode, Vec<u8>)> {
     let mut transfer = shared.lock().unwrap();
+    transfer.expire();
+    let sender = transfer.sender.as_ref().ok_or((StatusCode::GONE, vec![]))?;
+    let (channel, key) = sender
+        .open_claim(packet)
+        .ok_or((StatusCode::BAD_REQUEST, vec![]))?;
     let payload = transfer
         .claim(&key)
-        .map_err(|status| (status, transfer.attempts.to_string()))?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, payload.mime),
-            (header::CACHE_CONTROL, "no-store"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        payload.bytes,
-    ))
+        .map_err(|status| (status, transfer.attempts.to_string().into_bytes()))?;
+    drop(transfer);
+    channel::reply(&channel, payload).ok_or((StatusCode::INTERNAL_SERVER_ERROR, vec![]))
+}
+
+async fn receive(State(shared): State<Shared>, packet: Bytes) -> impl axum::response::IntoResponse {
+    let headers = [
+        (header::CONTENT_TYPE, "application/octet-stream"),
+        (header::CACHE_CONTROL, "no-store"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (
+            header::ACCESS_CONTROL_ALLOW_ORIGIN,
+            "https://1-dark.github.io",
+        ),
+    ];
+    (headers, encrypted_claim(&shared, &packet))
 }
 
 async fn start(
@@ -158,20 +173,23 @@ async fn start_payload(
         String::new()
     };
     let url = format!("{url}{path}");
+    let sender = channel::Sender::new();
+    let public_key = sender.public();
     let token = (!recipient).then(|| format!("{:032x}", rand::random::<u128>()));
     let link = match &token {
-        Some(value) => format!("{url}/#{value}"),
+        Some(value) => format!("{url}/#v1.{public_key}.{value}"),
         None => format!("{url}/"),
     };
     let code = format!("{:06}", rand::random_range(0..1_000_000));
     let qr = qr_svg(&link)?;
     let (tx, rx) = oneshot::channel();
     let shared = Arc::new(Mutex::new(Transfer {
+        sender: Some(sender),
         payload: Some(payload),
         code: code.clone(),
         token,
         end: Instant::now() + TTL,
-        attempts: if recipient { 2 } else { 5 },
+        attempts: 2,
         status: "waiting",
         tunnel: None,
         stop: Some(tx),
@@ -179,26 +197,37 @@ async fn start_payload(
     if let Some(old) = current.0.lock().unwrap().replace(shared.clone()) {
         old.lock().unwrap().finish("cancelled")
     }
-    let app = Router::new()
-        .route(
-            if recipient { &path } else { "/" },
-            get(move || async move {
-                (
-                    [(header::CACHE_CONTROL, "no-store")],
-                    Html(include_str!("../phone.html").replace(
-                        "Use the six digits on your computer.",
-                        if recipient {
-                            "Ask the sender for the six-digit OTP. Two attempts only."
-                        } else {
-                            "Use the six digits on your computer."
-                        },
-                    )),
-                )
-            }),
-        )
+    let mut app = Router::new()
         .route(&format!("{path}/claim"), post(receive))
-        .layer(axum::extract::DefaultBodyLimit::max(64))
+        .layer(axum::extract::DefaultBodyLimit::max(128))
         .with_state(shared.clone());
+    // The relay must never supply the internet receiver's JavaScript. Local
+    // transfers serve the same assets directly so they work without internet.
+    if !recipient || cfg!(feature = "smoke") {
+        let page = include_str!("../../docs/receive/index.html").replace(
+            "name=\"local-key\" content=\"\"",
+            &format!("name=\"local-key\" content=\"{public_key}\""),
+        );
+        let script = |body: &'static str| {
+            (
+                [
+                    (header::CONTENT_TYPE, "text/javascript"),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                body,
+            )
+        };
+        let nacl = include_str!("../../docs/receive/nacl-fast.min.js");
+        let receiver = include_str!("../../docs/receive/receiver.js");
+        let index = get(move || async move { ([(header::CACHE_CONTROL, "no-store")], Html(page)) });
+        app = app
+            .route(if recipient { &path } else { "/" }, index)
+            .route(
+                "/nacl-fast.min.js",
+                get(move || async move { script(nacl) }),
+            )
+            .route("/receiver.js", get(move || async move { script(receiver) }));
+    }
     tokio::spawn(async move {
         let owner = shared.clone();
         let shutdown = async move {
@@ -221,7 +250,12 @@ async fn start_payload(
             owner.lock().unwrap().tunnel.take();
         }
     });
-    Ok(Ticket { url, code, qr })
+    Ok(Ticket {
+        public_key,
+        url,
+        code,
+        qr,
+    })
 }
 
 // Encode the exact UTF-8 bytes, including line breaks. ECI 26 makes
@@ -443,11 +477,26 @@ mod tests {
         } else {
             format!("GET {}", if path.is_empty() { "/" } else { &path })
         };
-        let body = key.unwrap_or("");
-        write!(stream,"{method} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
-        let mut data = String::new();
-        stream.read_to_string(&mut data).unwrap();
-        data
+        let claim = key.map(|key| channel::test_claim(&ticket.public_key, key));
+        let body = claim
+            .as_ref()
+            .map_or(&[][..], |(_, packet)| packet.as_slice());
+        write!(stream,"{method} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",body.len()).unwrap();
+        stream.write_all(body).unwrap();
+        let mut data = Vec::new();
+        stream.read_to_end(&mut data).unwrap();
+        if let Some((phone, _)) = claim.filter(|_| data.starts_with(b"HTTP/1.1 200")) {
+            let boundary = data.windows(4).position(|b| b == b"\r\n\r\n").unwrap() + 4;
+            let headers = String::from_utf8_lossy(&data[..boundary]);
+            assert!(headers.contains("application/octet-stream"));
+            assert!(headers.contains("access-control-allow-origin: https://1-dark.github.io"));
+            let sealed = &data[boundary..];
+            let plain = channel::test_open(&phone, sealed).unwrap();
+            assert_eq!(plain[0], 1);
+            assert!(!sealed.windows(plain.len() - 1).any(|w| w == &plain[1..]));
+            return String::from_utf8(plain[1..].to_vec()).unwrap();
+        }
+        String::from_utf8(data).unwrap()
     }
     #[test]
     fn transfers() {
@@ -458,8 +507,14 @@ mod tests {
             let ticket = protected().await.unwrap();
             let shared = current.0.lock().unwrap().clone().unwrap();
             assert!(shared.lock().unwrap().token.is_none());
+            assert_eq!(
+                encrypted_claim(&shared, ticket.code.as_bytes()),
+                Err((StatusCode::BAD_REQUEST, vec![]))
+            );
+            assert_eq!(shared.lock().unwrap().attempts, 2);
             let page = request(&ticket, None);
-            assert!(!page.contains(note) && !page.contains(&ticket.code));
+            assert!(page.contains("404 Not Found"));
+            assert!(!page.contains(note) && !page.contains(&ticket.public_key));
             assert!(request(&ticket, Some("invalid")).ends_with("1"));
             assert!(request(&ticket, Some("invalid")).contains("410 Gone"));
             assert_eq!(
@@ -480,7 +535,7 @@ mod tests {
             assert!(request(&ticket, Some("invalid")).contains("403 Forbidden"));
             let token = active().lock().unwrap().token.clone().unwrap();
             let data = request(&ticket, Some(&ticket.code));
-            assert!(data.ends_with(note) && data.contains("text/plain"));
+            assert_eq!(data, note);
             assert_eq!(
                 active().lock().unwrap().claim(&token),
                 Err(StatusCode::GONE)
@@ -496,11 +551,24 @@ mod tests {
             active().lock().unwrap().end = Instant::now();
             assert!(request(&ticket, Some(&ticket.code)).contains("410 Gone"));
             let ticket = new().await.unwrap();
-            for _ in 0..4 {
-                assert!(request(&ticket, Some("x")).contains("403 Forbidden"))
+            let transfer = active();
+            let token = transfer.lock().unwrap().token.clone().unwrap();
+            let wrong = if ticket.code == "000000" {
+                "111111"
+            } else {
+                "000000"
+            };
+            let first = request(&ticket, Some(wrong));
+            assert!(first.contains("403 Forbidden") && first.ends_with('1'));
+            assert!(request(&ticket, Some(wrong)).contains("410 Gone"));
+            {
+                let mut locked = transfer.lock().unwrap();
+                assert_eq!(locked.status, "locked");
+                assert!(locked.payload.is_none());
+                assert!(locked.sender.is_none());
+                assert_eq!(locked.claim(&ticket.code), Err(StatusCode::GONE));
+                assert_eq!(locked.claim(&token), Err(StatusCode::GONE));
             }
-            assert!(request(&ticket, Some("x")).contains("410 Gone"));
-            assert_eq!(active().lock().unwrap().status, "locked");
             let ticket = new().await.unwrap();
             let old = active();
             new().await.unwrap();

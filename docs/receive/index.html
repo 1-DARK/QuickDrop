@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="local-key" content="">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self' https://*.trycloudflare.com; img-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>QuickDrop</title>
+<style>
+*{box-sizing:border-box}body{margin:8vh auto;padding:20px;max-width:640px;background:#f3f6f5;color:#172723;font:16px system-ui}
+h1{font:650 30px system-ui;letter-spacing:-1px}
+input,button,textarea{width:100%;padding:16px;border-radius:12px;border:1px solid #dce5e1;font:inherit;margin-top:16px}
+input{font:26px monospace;text-align:center;letter-spacing:.25em}
+button{background:#08765b;color:white;font-weight:600}textarea{height:50vh;resize:vertical;line-height:1.6}
+textarea,input{background:white;color:#172723}
+@media(prefers-color-scheme:dark){
+ :root{color-scheme:dark}
+ body{background:#111615;color:#edf5f2}
+ textarea,input{background:#1a201f;color:#edf5f2;border-color:#41695c}
+ button{background:#78e3bf;color:#0d3026;border:0}
+}
+</style>
+<b>QuickDrop</b>
+<h1 id="title">Opening transfer…</h1>
+<form hidden><label for="code">Enter the sender’s six-digit code. Two wrong codes close the transfer.</label>
+<input id="code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required>
+<button>Open transfer</button></form>
+<section hidden><textarea aria-label="Note" readonly></textarea><button id="copy">Copy text</button></section>
+<div id="photo" hidden>
+<img alt="Shared photo" style="display:block;width:100%;max-height:55vh;object-fit:contain;border-radius:12px">
+<a download style="display:block;margin-top:16px;text-align:center;padding:15px;border-radius:12px;color:white;background:#08765b;text-decoration:none">Download photo</a>
+</div>
+<p role="status"></p>
+<noscript>Enable JavaScript to open an encrypted transfer.</noscript>
+<script src="nacl-fast.min.js"></script>
+<script src="receiver.js"></script></html>

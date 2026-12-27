@@ -20,8 +20,8 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>QuickDrop</string>
 <key>CFBundleIconFile</key><string>QuickDrop.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>4</string>
-<key>CFBundleShortVersionString</key><string>0.1.3</string>
+<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>0.1.4</string>
 <key>NSLocalNetworkUsageDescription</key><string>QuickDrop shares your current note with your phone on the local network.</string>
 </dict></plist>
 PLIST

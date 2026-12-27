@@ -98,7 +98,7 @@ $('#someone').onclick = () => selectMode(false, true)
 $('#offline').onclick = () => selectMode(true)
 function update() {
   const size = new TextEncoder().encode(editor.value).length
-  $('#hint').textContent = offline ? size + ' / 512 bytes' : recipient ? 'Internet · OTP' : 'Same trusted Wi-Fi'
+  $('#hint').textContent = offline ? size + ' / 512 bytes' : recipient ? 'Encrypted · OTP' : 'Same trusted Wi-Fi'
   $('#hint').classList.toggle('over', offline && size > 512)
   const length = Array.from(editor.value).length
   const words = (editor.value.match(/\S+/g) || []).length
@@ -130,7 +130,8 @@ ticket.onclose = () => {
 async function refresh() {
   const [state, seconds, attempts] = await invoke('status')
   if (state === 'waiting') {
-    $('#timer').textContent = (ticket.dataset.remote === 'true' ? attempts + (attempts === 1 ? ' try left' : ' tries left') : 'Single use') + ' · Expires in ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+    const tries = attempts === 1 ? '1 try left' : `${attempts} tries left`
+    $('#timer').textContent = `Single use · ${tries} · Expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
     return
   }
   clearInterval(poll)
@@ -139,7 +140,7 @@ async function refresh() {
   $('#timer').textContent = {
     opened: 'The code has been used and is now inactive.',
     expired: 'Time’s up. Save again for a new code.',
-    locked: 'Too many incorrect attempts. Save again for a new code.'
+    locked: 'Two incorrect attempts closed this transfer. Share again for a new code.'
   }[state] || 'Save again for a new code.'
 }
 const clipboard = $('#clipboard')
@@ -237,7 +238,7 @@ function showTicket({url, code, qr}, title, kind) {
     $('#copy-link').textContent = 'Copy link'
     $('#reveal').textContent = 'Show OTP'
     $('#scan-tip').textContent = recipient ? 'Send the link or QR. Give the OTP separately.' : 'Use your phone’s camera on the same Wi-Fi.'
-    if (recipient) title = 'One-time internet link'
+    if (recipient) title = 'Encrypted internet link'
     $('#url').textContent = url
     $('#ticket img').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr)
     $('#ticket strong').textContent = code
