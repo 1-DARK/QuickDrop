@@ -25,6 +25,10 @@
 
 The Mac app is ad-hoc signed and not notarized by Apple. The Windows installer is unsigned. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
 
+### Updates
+
+On Apple Silicon Macs and Windows x64, QuickDrop checks GitHub Releases at launch and every six hours while running. This sends a request to GitHub, not your notes or photos. If a newer stable version has an installer for your platform, choose **Download update** to open it in your browser. Save any draft elsewhere, quit QuickDrop, then install the download as above. **Later** hides that version until you restart QuickDrop.
+
 ## First transfer
 
 **Sending a link?** Choose **Offline QR**, paste the link, and click **Save & share**. Scan the code with your phone. The link itself is in the QR code, so the devices don’t need to be on the same network.

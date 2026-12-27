@@ -49,6 +49,12 @@ button:disabled { cursor: default; opacity: .55 }
 .themes svg { width: 16px; height: 16px }
 .themes [aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 4px #0002 }
 #help svg { width: 21px; height: 21px }
+#update {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+  padding: 8px 10px 8px 16px; border-radius: 12px; background: var(--faint);
+}
+#update-message { flex: 1; overflow-wrap: anywhere }
+#download-update { padding: 8px 12px; font-size: 13px }
 main, .paper { display: flex; flex-direction: column; flex: 1; min-height: 0 }
 .paper {
   position: relative; background: var(--surface); border: 1px solid var(--line);

@@ -9,6 +9,31 @@ let recipient = false
 const internet = $('#internet')
 const connect = $('#connect')
 let sharing = false
+
+let dismissedVersion
+let availableVersion
+async function checkUpdate() {
+  const version = await invoke('check_update').catch(() => null)
+  if (!version || version === dismissedVersion) return
+  availableVersion = version
+  $('#update-message').textContent = `QuickDrop ${version} is available.`
+  $('#update').hidden = false
+}
+$('#dismiss-update').onclick = () => {
+  dismissedVersion = availableVersion
+  $('#update').hidden = true
+}
+$('#download-update').onclick = async () => {
+  try {
+    await invoke('download_update')
+    $('#update-message').textContent = 'After downloading, quit QuickDrop and run the installer.'
+  } catch {
+    $('#update-message').textContent = 'Couldn’t open your browser. Try again.'
+  }
+}
+checkUpdate()
+setInterval(checkUpdate, 6 * 60 * 60 * 1000)
+
 function confirmInternet() {
   connect.disabled = false
   connect.textContent = 'Create internet link'

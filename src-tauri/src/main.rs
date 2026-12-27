@@ -367,6 +367,9 @@ fn clipboard_text() -> Result<String, String> {
         Err("Paste the text into your note to share it.".into())
     }
 }
+#[cfg(not(feature = "smoke"))]
+mod updates;
+
 fn builder() -> tauri::Builder<tauri::Wry> {
     let builder = tauri::Builder::default().manage(Current::default());
     #[cfg(target_os = "macos")]
@@ -394,7 +397,9 @@ fn main() {
             status,
             offline_qr,
             clipboard_text,
-            shortcut_active
+            shortcut_active,
+            updates::check_update,
+            updates::download_update
         ])
         .build(tauri::generate_context!())
         .expect("QuickDrop failed to launch")
