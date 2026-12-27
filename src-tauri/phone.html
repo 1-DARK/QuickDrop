@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QuickDrop</title>
+<style>
+*{box-sizing:border-box}body{margin:8vh auto;padding:20px;max-width:640px;background:#f6f5ef;color:#183e33;font:16px system-ui}
+h1{font:36px Georgia}input,button,textarea{width:100%;padding:16px;border-radius:12px;border:1px solid #d4dcd6;font:inherit;margin-top:16px}
+input{font:26px monospace;text-align:center;letter-spacing:.25em}
+button{background:#155d49;color:white;font-weight:600}textarea{height:50vh;resize:vertical;line-height:1.6;color:#162d27}
+body{background:#f3f6f5;color:#172723}
+h1{font:650 30px system-ui;letter-spacing:-1px}
+button{background:#08765b}
+textarea,input{background:white;color:#172723;border-color:#dce5e1}
+@media(prefers-color-scheme:dark){
+ :root{color-scheme:dark}
+ body{background:#111615;color:#edf5f2}
+ textarea,input{background:#1a201f;color:#edf5f2;border-color:#41695c}
+ button{background:#78e3bf;color:#0d3026;border:0}
+}
+</style>
+<b>QuickDrop</b>
+<h1 id="title">Enter your code</h1>
+<form><label for="code">Use the six digits on your computer.</label>
+<input id="code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required>
+<button>Open transfer</button></form>
+<section hidden><textarea aria-label="Note" readonly></textarea><button id="copy">Copy text</button></section>
+<div id="photo" hidden>
+<img alt="Shared photo" style="display:block;width:100%;max-height:55vh;object-fit:contain;border-radius:12px">
+<a download style="display:block;margin-top:16px;text-align:center;padding:15px;border-radius:12px;color:white;background:#08765b;text-decoration:none">Download photo</a>
+</div>
+<p role="status"></p>
+<script>
+const $=s=>document.querySelector(s), form=$('form'), message=$('p'), note=$('textarea')
+async function openNote(key){
+ form.hidden=true
+ $('#title').textContent='Opening…'
+ message.textContent=''
+ try{
+ const res=await fetch('/claim',{method:'POST',body:key,signal:AbortSignal.timeout(90000)})
+ if(res.status===403){
+ form.hidden=false
+ $('#title').textContent='Check your code'
+ message.textContent='That code didn’t match. Try again.'
+ return
+ }
+ if(!res.ok)throw Error()
+ if(res.headers.get('content-type')?.startsWith('image/')){
+   const file=await res.blob(), url=URL.createObjectURL(file)
+   $('img').src=url
+   $('a').href=url
+   $('a').download='QuickDrop.'+file.type.split('/')[1].replace('jpeg','jpg')
+   $('#title').textContent='Your photo'
+   $('#photo').hidden=false
+   message.textContent='You can also press and hold the photo to save it.'
+   return
+ }
+ note.value=await res.text()
+ $('#title').textContent='Your note'
+ $('section').hidden=false
+ }catch{
+ $('#title').textContent='Transfer unavailable'
+ message.textContent='Check your Wi-Fi and share again on your computer.'
+ }
+}
+form.onsubmit=e=>{e.preventDefault();openNote($('#code').value)}
+$('#copy').onclick=async()=>{
+ note.focus();note.select();note.setSelectionRange(0,note.value.length)
+ try{
+ if(navigator.clipboard)await navigator.clipboard.writeText(note.value)
+ else if(!document.execCommand('copy'))throw Error()
+ message.textContent='Copied!'
+ }catch{message.textContent='Use Copy in the selection menu.'}
+}
+const key=location.hash.slice(1)
+if(key){history.replaceState(null,'','/');openNote(key)}
+</script></html>

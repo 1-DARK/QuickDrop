@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/src-tauri"
+cargo build --locked --release
+bundle=../QuickDrop.app
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+cp target/release/quickdrop "$bundle/Contents/MacOS/QuickDrop.new"
+mv -f "$bundle/Contents/MacOS/QuickDrop.new" "$bundle/Contents/MacOS/QuickDrop"
+strip -x "$bundle/Contents/MacOS/QuickDrop"
+sips -s format icns icons/icon.png --out "$bundle/Contents/Resources/QuickDrop.icns"
+cat > "$bundle/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.quickdrop.notepad</string>
+<key>CFBundleName</key><string>QuickDrop</string>
+<key>CFBundleExecutable</key><string>QuickDrop</string>
+<key>CFBundleIconFile</key><string>QuickDrop.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>NSLocalNetworkUsageDescription</key><string>QuickDrop shares your current note with your phone on the local network.</string>
+</dict></plist>
+PLIST
+codesign --force --sign - "$bundle"
+codesign --verify "$bundle"

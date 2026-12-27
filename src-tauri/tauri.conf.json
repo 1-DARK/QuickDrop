@@ -1,0 +1,12 @@
+{
+  "productName":"QuickDrop",
+  "version":"0.1.0",
+  "identifier":"app.quickdrop.notepad",
+  "build":{"frontendDist":"../ui"},
+  "app":{
+    "withGlobalTauri":true,
+    "windows":[{"title":"QuickDrop","width":820,"height":610,"minWidth":560,"minHeight":480}],
+    "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"}
+  },
+  "bundle":{"icon":["icons/icon.png","icons/icon.ico"]}
+}

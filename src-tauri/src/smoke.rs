@@ -1,0 +1,80 @@
+use super::*;
+use std::{
+    io::Write,
+    process::{Command, Stdio},
+};
+
+#[tauri::command]
+async fn phone_test(input: String) -> Result<(), String> {
+    let exe = std::env::current_exe()
+        .unwrap()
+        .with_file_name("phone-test");
+    let mut child = Command::new(exe)
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .map_err(|e| e.to_string())?;
+    if !child.wait().unwrap().success() {
+        return Err("Phone page failed".into());
+    }
+    Ok(())
+}
+#[tauri::command]
+fn report(error: String) {
+    if !error.is_empty() {
+        eprintln!("{error}");
+        std::process::exit(1)
+    }
+    println!("Desktop and phone tests passed");
+    std::process::exit(0)
+}
+#[tauri::command]
+async fn restore_test(window: tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        window.close().map_err(|e| e.to_string())?;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        if window.is_visible().unwrap() {
+            return Err("Close failed to hide window".into());
+        }
+        desktop::reveal(window.app_handle());
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        if !window.is_visible().unwrap() {
+            return Err("Restore failed".into());
+        }
+    }
+    Ok(())
+}
+pub fn run() {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(40));
+        eprintln!("Desktop timed out");
+        std::process::exit(1)
+    });
+    builder()
+        .invoke_handler(tauri::generate_handler![
+            share,
+            share_photo,
+            cancel,
+            status,
+            offline_qr,
+            clipboard_text,
+            shortcut_active,
+            restore_test,
+            phone_test,
+            report
+        ])
+        .on_page_load(|web, page| {
+            if page.event() == tauri::webview::PageLoadEvent::Finished {
+                web.eval(include_str!("../smoke/desktop.js")).unwrap();
+            }
+        })
+        .run(tauri::generate_context!())
+        .unwrap()
+}

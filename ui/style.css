@@ -1,0 +1,128 @@
+* { box-sizing: border-box }
+:root {
+  color-scheme: light;
+  --bg: #f3f6f5; --surface: #fff; --ink: #172723; --secondary: #576b66;
+  --subtle: #6c7e79; --line: #dce5e1; --faint: #edf2ef; --hover: #e3ece8;
+  --accent: #08765b; --on-accent: #fff; --focus: #87bbaa;
+  --shadow: 0 4px 14px #1e493909, 0 1px 2px #1e493908;
+  font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--bg); color: var(--ink);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111615; --surface: #1a201f; --ink: #edf5f2; --secondary: #acc0ba;
+  --subtle: #94a8a2; --line: #323e3b; --faint: #252e2c; --hover: #303d39;
+  --accent: #78e3bf; --on-accent: #0d3026; --focus: #41695c;
+  --shadow: 0 5px 20px #0002;
+}
+body {
+  margin: auto; height: 100vh; max-width: 1040px;
+  padding: 0 clamp(20px, 4vw, 44px) 24px;
+  display: flex; flex-direction: column;
+}
+svg {
+  width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round; fill: none; flex: none;
+}
+.defs { position: absolute; width: 0; height: 0 }
+header, footer, .heading, .brand, .brand span, .tools, .themes, button, h1, .bar, footer span {
+  display: flex; align-items: center; gap: 9px;
+}
+header, footer, .heading { justify-content: space-between }
+header { padding: 22px 0 }
+.brand { font-size: 20px; letter-spacing: -.7px; font-weight: 680 }
+.brand span {
+  width: 34px; height: 34px; background: var(--accent); color: var(--on-accent);
+  border-radius: 11px; justify-content: center;
+}
+.brand svg { width: 22px; height: 22px }
+button {
+  font: inherit; font-weight: 500; border: 0; border-radius: 8px;
+  background: transparent; color: var(--secondary); cursor: pointer;
+  padding: 8px; justify-content: center; gap: 6px;
+}
+button:enabled:hover { background: var(--hover); color: var(--ink) }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+button:disabled { cursor: default; opacity: .55 }
+.themes { border: 1px solid var(--line); background: var(--faint); padding: 3px; gap: 2px; border-radius: 12px }
+.themes button { padding: 6px 9px }
+.themes svg { width: 16px; height: 16px }
+.themes [aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 4px #0002 }
+#help svg { width: 21px; height: 21px }
+main, .paper { display: flex; flex-direction: column; flex: 1; min-height: 0 }
+.paper {
+  position: relative; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 19px; box-shadow: var(--shadow); overflow: hidden;
+}
+.paper:has(textarea:focus) { border-color: var(--focus) }
+.heading { margin: 0 24px; padding: 12px 0; border-bottom: 1px solid var(--faint) }
+h1 { margin: 0; font-size: 15px; font-weight: 600 }
+h1 svg { color: var(--accent) }
+#clear { margin-right: -7px; font-size: 13px }
+#clear svg { width: 16px; height: 16px }
+#clear:enabled:hover { color: #c43d3d; background: #ffefef }
+textarea {
+  flex: 1; min-height: 0; margin: 20px 24px 0; padding: 0;
+  resize: none; outline: none; border: 0; background: transparent;
+  color: var(--ink); caret-color: var(--accent);
+  font: 17px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+textarea::placeholder { color: var(--subtle) }
+.plane {
+  position: absolute; right: 28px; bottom: 60px;
+  width: 155px; height: auto; color: var(--accent); opacity: .55; pointer-events: none;
+}
+textarea:not(:placeholder-shown) + .plane { display: none }
+.bar { font-size: 12px; color: var(--subtle); padding: 17px 24px; font-variant-numeric: tabular-nums }
+#words::before { content: '·'; margin-right: 9px }
+footer { padding-top: 20px; font-size: 13px; color: var(--secondary) }
+.primary, .primary:enabled:hover {
+  padding: 14px 18px; background: var(--accent); color: var(--on-accent);
+  font-size: 15px; font-weight: 600; gap: 10px; border-radius: 12px;
+}
+.primary:enabled:hover { filter: brightness(1.09) }
+.primary:disabled { opacity: .68 }
+kbd { font: 500 12px system-ui; border: 1px solid currentColor; padding: 1px 5px; border-radius: 5px; opacity: .8 }
+dialog {
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+  box-shadow: 0 18px 64px #0003; width: 390px; padding: 24px;
+  border-radius: 21px; text-align: center;
+}
+dialog::backdrop { background: #06161066; backdrop-filter: blur(5px) }
+dialog button { margin: auto }
+h2 { font-size: 23px; letter-spacing: -.6px; margin: 0 }
+p { color: var(--secondary); line-height: 1.5; margin: 12px 0 }
+b { color: var(--ink) }
+#info { text-align: left }
+#info button { width: 100% }
+img { display: block; margin: auto; border-radius: 12px; background: white }
+strong { font: 600 24px monospace; letter-spacing: 5px; color: var(--accent) }
+#timer { background: var(--faint); padding: 8px; font-size: 13px; border-radius: 9px; font-variant-numeric: tabular-nums }
+@media(max-height: 580px) {
+  header { padding: 14px 0 }
+  dialog { padding: 14px }
+  img { width: 160px; height: 160px }
+  p { margin: 8px 0 }
+}
+[hidden] { display: none !important }
+.actions { display: flex; align-items: center; gap: 12px }
+#choose, #clipboard { color: var(--accent); font-size: 13px; background: var(--faint); padding: 8px 11px }
+#choose:hover, #clipboard:hover { background: var(--hover) }
+#choose svg, #clipboard svg { width: 16px; height: 16px }
+#shortcut { color: var(--secondary); font-size: 13px; margin-right: 6px; letter-spacing: 1px }
+.transfer { display: flex; gap: 12px; align-items: center }
+.transfer button { padding: 8px 12px }
+#hint { font-size: 12px; font-variant-numeric: tabular-nums }
+#hint.over { color: #d55835; font-weight: 600 }
+#direct p { font-size: 13px }
+@media(max-width: 710px) {
+  .transfer { flex-direction: column; align-items: flex-start; gap: 5px }
+  #hint { padding-left: 5px }
+}
+@media(max-height: 550px) {
+  #direct img { width: 240px; height: 240px }
+}
+
+#preview img { width:100%; height: min(34vh,260px); object-fit:contain; background:var(--faint) }
+#filename { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+#preview .close { margin-top:6px }

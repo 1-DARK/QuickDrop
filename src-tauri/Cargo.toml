@@ -1,0 +1,27 @@
+[package]
+name = "quickdrop"
+version = "0.1.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = { version = "2", features = ["custom-protocol"] }
+serde = { version = "1", features = ["derive"] }
+rand = "0.9"
+axum = "0.8"
+tokio = {version="1",features=["net","time","rt-multi-thread"]}
+qrcode = {version="0.14",default-features=false,features=["svg"]}
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[features]
+smoke = []
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-plugin-global-shortcut = "2"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSPasteboard"] }
+objc2-foundation = { version = "0.3", features = ["NSString"] }

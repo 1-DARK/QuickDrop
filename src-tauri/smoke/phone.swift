@@ -1,0 +1,52 @@
+import Cocoa
+import WebKit
+import CoreImage
+
+let app = NSApplication.shared
+let web = WKWebView(frame: NSRect(x:0,y:0,width:375,height:667))
+let input = FileHandle.standardInput.readDataToEndOfFile()
+let raw = String(data:input,encoding:.utf8)!
+var link = raw
+var code = ""
+if raw.hasPrefix("http://127.0.0.1:") {
+    let pair = raw.components(separatedBy:" ")
+    link = pair[0]
+    code = pair[1]
+} else {
+    guard let png = Data(base64Encoded:raw), let image = CIImage(data:png),
+          let reader = CIDetector(ofType:CIDetectorTypeQRCode,context:nil,options:[CIDetectorAccuracy:CIDetectorAccuracyHigh]),
+          let qr = reader.features(in:image).first as? CIQRCodeFeature, let text = qr.messageString
+    else { print("QR decode failed"); exit(1) }
+    if text == "Hello 🍃\n<plain text>" {
+        print("Offline QR decoded exact Unicode text without a network request")
+        exit(0)
+    }
+    link = text
+    print("Decoded desktop QR")
+}
+guard let url = URL(string:link), url.host == "127.0.0.1", url.scheme == "http", code.allSatisfy({$0.isNumber}) else {exit(1)}
+web.load(URLRequest(url:url))
+let script = """
+(()=>{
+ const form=document.querySelector('form')
+ if(!form)return false
+ if('\(code)' && !form.hidden){
+   document.querySelector('#code').value='\(code)'
+   form.requestSubmit()
+ }
+ if (!document.querySelector('#photo').hidden) {
+   const img = document.querySelector('img'), link = document.querySelector('a')
+   return img.naturalWidth === 42 && img.naturalHeight === 25 && link.href === img.src && link.download === 'QuickDrop.png'
+ }
+ return document.querySelector('textarea').value === 'Hello 🍃\\n<plain text>' &&
+ !document.querySelector('section').hidden && !location.hash &&
+ document.documentElement.scrollWidth <= innerWidth
+})()
+"""
+Timer.scheduledTimer(withTimeInterval:0.2,repeats:true){_ in
+ web.evaluateJavaScript(script){result,error in
+ if result as? Bool == true {print("Phone content verified");exit(0)}
+ }
+}
+DispatchQueue.main.asyncAfter(deadline:.now()+10){print("Phone test timed out");exit(1)}
+app.run()
