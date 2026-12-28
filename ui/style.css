@@ -36,6 +36,8 @@ header { padding: 22px 0 }
   border-radius: 11px; justify-content: center;
 }
 .brand svg { width: 22px; height: 22px }
+#app-version { display:block; color:var(--secondary); font-size:12px; font-weight:500; letter-spacing:0; line-height:1.2 }
+#installed-version { margin-top:4px; font-size:13px }
 button {
   font: inherit; font-weight: 500; border: 0; border-radius: 8px;
   background: transparent; color: var(--secondary); cursor: pointer;

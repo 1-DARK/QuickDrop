@@ -12,6 +12,11 @@
   try {
     const original = find('[aria-pressed="true"]')
     const area = find('textarea')
+    const version = `v${await window.__TAURI__.app.getVersion()}`
+    await until(() => find('#app-version').textContent === version && find('#app-version').offsetHeight > 0)
+    find('#help').click()
+    if (!find('#installed-version').textContent.endsWith(version) || !find('#installed-version').offsetHeight) throw Error('Missing installed version in Help')
+    find('#info .close').click()
     area.value = 'Hello 🍃\n<plain text>'
     area.dispatchEvent(new Event('input'))
     if (!await call('shortcut_active')) throw Error('Global registration failed')

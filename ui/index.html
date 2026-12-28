@@ -14,7 +14,7 @@
 <symbol id="wifi" viewBox="0 0 24 24"><path d="M2 8q10-9 20 0M5.5 12q6.5-6 13 0M9 16q3-3 6 0M12 20h.01"/></symbol>
 </svg>
 <header>
-<div class="brand"><span><svg viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8zM11 13 21 3"/></svg></span>QuickDrop</div>
+<div class="brand"><span><svg viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8zM11 13 21 3"/></svg></span><div>QuickDrop<small id="app-version" hidden></small></div></div>
 <div class="tools">
 <button id="receive-phone" title="Receive a note, photos or files over Wi-Fi"><svg><use href="#wifi"/></svg>Receive from phone</button>
 <span id="shortcut" hidden></span>
@@ -76,6 +76,7 @@
 </dialog>
 <dialog id="info">
 <h2>How it works</h2>
+<p id="installed-version" hidden></p>
 <p id="mac-help" hidden>Press <b>⌘⇧D</b> to bring QuickDrop forward while it’s running. Closing the window stops sharing and hides the app. Quit with ⌘Q.</p>
 <p><b>Offline QR</b> puts up to 512 UTF-8 bytes directly into a QR code. Use a scanner that displays text. Copies of the QR remain readable.</p>
 <p><b>Someone</b> creates an end-to-end encrypted internet transfer. Send the full link and the OTP separately.</p>
