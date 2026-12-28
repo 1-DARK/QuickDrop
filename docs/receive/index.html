@@ -13,6 +13,9 @@ input,button,textarea{width:100%;padding:16px;border-radius:12px;border:1px soli
 input{font:26px monospace;text-align:center;letter-spacing:.25em}
 button{background:#08765b;color:white;font-weight:600}textarea{height:50vh;resize:vertical;line-height:1.6}
 textarea,input{background:white;color:#172723}
+section textarea{display:block;height:30vh;min-height:100px;margin-top:0}
+#share{display:grid;grid-template-columns:1.5fr 1fr .7fr;gap:8px;margin:10px 0}
+#share button{margin:0;padding:13px 4px;background:transparent;color:inherit;border:1px solid currentColor;font-size:15px}
 @media(prefers-color-scheme:dark){
  :root{color-scheme:dark}
  body{background:#111615;color:#edf5f2}
@@ -25,7 +28,17 @@ textarea,input{background:white;color:#172723}
 <form hidden><label for="code">Enter the sender’s six-digit code. Two wrong codes close the transfer.</label>
 <input id="code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required>
 <button>Open transfer</button></form>
-<section hidden><textarea aria-label="Note" readonly></textarea><button id="copy">Copy text</button></section>
+<section hidden>
+<textarea aria-label="Note" readonly></textarea>
+<button id="copy">Copy text</button>
+<p id="share-label">Share note via</p>
+<div id="share" role="group" aria-labelledby="share-label">
+<button id="whatsapp">WhatsApp</button>
+<button id="email">Email</button>
+<button id="x">X</button>
+</div>
+<small>Tapping a service opens a draft and gives that service the note. Share only non-sensitive text.</small>
+</section>
 <div id="photo" hidden>
 <img alt="Shared photo" style="display:block;width:100%;max-height:55vh;object-fit:contain;border-radius:12px">
 <a download style="display:block;margin-top:16px;text-align:center;padding:15px;border-radius:12px;color:white;background:#08765b;text-decoration:none">Download photo</a>
