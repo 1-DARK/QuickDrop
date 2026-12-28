@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  Send a note, link, or photo to your phone with a scan.<br>
+  Send notes, photos and documents to your phone with a scan.<br>
   No account or companion app required. Choose a local transfer or an internet link.
 </p>
 
@@ -37,27 +37,35 @@ If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the download
 
 **Sending a link?** Choose **Offline QR**, paste the link, and click **Save & share**. Scan the code with your phone. The link itself is in the QR code, so the devices don’t need to be on the same network.
 
-**Sending a longer note or a photo?** For Wi-Fi in v0.1.5, complete [Local HTTPS setup](#local-https-setup) first. Without certificates you can still use Offline QR or explicitly choose **Someone** for an internet transfer.
+**Sending a longer note or files?** The v0.1.6 development version adds certificate-free Wi-Fi for compatible browsers. The published v0.1.5 app still requires [local HTTPS setup](#local-https-setup).
 
 1. Connect your computer and phone to the **same trusted Wi-Fi** network.
-2. Select **Myself**, paste a note, and click **Save & share**. For a photo, click **Photo**, review the preview, then choose **Share over Wi-Fi**.
-3. Keep QuickDrop open. Scan the QR code with your phone’s camera, or open the displayed address (including `https://`, port and random path) and enter the six digits.
-4. Tap **Copy text** or **Download photo** before refreshing or leaving the page. If needed, press and hold the image to save it.
+2. Select **Myself**, paste a note, and click **Save & share**. Or click **Files** or drop files onto the editor, review the list, then choose **Share over Wi-Fi**. Files never replace your note.
+3. Keep QuickDrop open. Scan the QR with your phone. Without a configured certificate, use a browser supporting local network access (such as current Chrome on Android) and grant that permission to `https://1-dark.github.io`. The first visit requires internet on the phone to load the receiver. The files stay on Wi-Fi; there is no automatic internet relay. With configured direct HTTPS you can also type the URL and six-digit code.
+4. Copy the text or download each file before leaving the page. The entire batch is single-use. Delivery confirms the browser decoded the batch, not that every item was saved.
 
 | | Offline QR | Wi-Fi |
 | :--- | :--- | :--- |
 | **What’s in the QR?** | The text itself | A one-time local link |
 | **Text** | Up to 512 UTF-8 bytes | Up to 16,000 UTF-16 code units in the editor |
-| **Photos** | Not supported | One JPEG, PNG, or WebP up to 10 MiB |
+| **Files** | Not supported | 1–10 non-empty files, up to 10 MiB combined |
 | **Access** | Anyone with a copy can scan it again | One successful claim within five minutes |
 | **Phone needs** | A QR reader that displays text | A browser on the same network |
 
 > [!TIP]
 > **Save & share** creates a snapshot in memory, not a file. Sharing a photo or clipboard text leaves your draft untouched. Choose **Back to note** to stop an active Wi-Fi transfer.
 
+### File types and privacy
+
+**Files** supports JPEG, PNG, WebP, PDF, UTF-8 TXT/CSV/Markdown, DOCX, XLSX and PPTX. Mix photos and documents in one selection for **Myself** or **Someone**. QuickDrop removes metadata from each supported photo and uses generic numbered download names. Documents are sent unchanged: check for comments, author names, embedded photos, formulas and other sensitive data. File-type checks are not a malware scan. If one file fails validation, the entire selection is rejected.
+
+### Certificate-free Wi-Fi (v0.1.6)
+
+The QR fragment contains a private IPv4 endpoint, sender public key and one-time token. GitHub Pages supplies the trusted HTTPS viewer, not the payload. QuickDrop exposes only an encrypted transfer API over local HTTP in this mode, never executable HTML or JavaScript. The network can observe connection details, sizes and timing, and interrupt delivery. You must trust the viewer and the source of the QR. The receiver caches only its public HTML and JavaScript for later offline use. A cached visit in the same browser may work offline; private browsing, cache eviction, a different camera browser, or browser restrictions can prevent it. Some browsers block HTTPS-to-LAN requests entirely. For reliable first-use offline transfers, configure direct HTTPS or use Offline QR for short text. Never disable browser security to make a transfer work.
+
 ### Local HTTPS setup
 
-**Starting with v0.1.5:** QuickDrop no longer serves the phone page over plain HTTP on the LAN. The phone must trust a certificate for the actual address. Local HTTP is limited to loopback tests and the local connection to the tunnel helper. Never click through a certificate warning.
+**Optional in v0.1.6, required in v0.1.5:** Serve the phone page directly from the desktop over HTTPS. The phone must trust a certificate for the actual address. If a Wi-Fi certificate, key or host is configured, QuickDrop will not silently switch to the hosted viewer on TLS errors. Never click through a certificate warning.
 
 1. Choose a DNS name you control that resolves on your Wi-Fi to the desktop’s private IPv4 address. Obtain a matching TLS certificate from a trusted CA (for example, using DNS validation). Alternatively, use a managed private CA already trusted by the phone and a certificate with the desktop IP in its subject alternative names.
 2. Create `~/Library/Application Support/app.quickdrop.notepad/` on macOS or `%APPDATA%\\app.quickdrop.notepad\\` on Windows. Put the PEM chain (leaf first) in `wifi-chain.pem` and matching unencrypted PEM private key in `wifi-key.pem`. Restrict key access to your account (`chmod 600` on macOS). Do not distribute the key or use your CA’s private key.
@@ -65,7 +73,7 @@ If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the download
 
 ## Send to someone over the internet (beta)
 
-1. Select **Someone**, then choose a note, clipboard text on Mac, or a photo. Confirm **Create internet link**.
+1. Select **Someone**, then choose a note, clipboard text on Mac, or files. Confirm **Create internet link**.
 2. Send the complete link (including everything after `#`) or QR to the recipient. Choose **Show OTP** and give them the six digits separately, for example by voice.
 3. Keep QuickDrop open. The recipient enters the OTP in their browser. The link closes after one successful claim, two incorrect attempts across all devices, five minutes, or cancellation. Start a new share to try again.
 
@@ -146,7 +154,7 @@ On macOS, quit QuickDrop and run `./test-mac.sh` with the Swift compiler install
 
 Each transfer has a fresh desktop key pair. The browser generates a fresh key pair for each claim. QuickDrop uses NaCl `box` (X25519, XSalsa20 and Poly1305) through `dryoc` and the bundled [TweetNaCl.js 1.0.3](https://www.npmjs.com/package/tweetnacl/v/1.0.3) `nacl-fast.min.js` ([license](docs/receive/tweetnacl-LICENSE.txt)). The six digits authorize a transfer; they are not an encryption key. The phone sends its public key, a random nonce and an authenticated encrypted claim. The desktop replies with a fresh nonce and authenticated encrypted content including the file type. A verification error stops the transfer without a plaintext fallback.
 
-**Hosting prerequisite for relay mode:** GitHub Pages deploys `/docs` from the separately protected `receiver` branch, not `main`. Review changes to `docs/receive/` separately and promote those files through a pull request targeting `receiver` before releasing. Preserve v1 support for older clients. Keep `docs/receive/` static and free of analytics or third-party scripts. The release workflow compares the live receiver files with the release commit. Forks must change the receiver URL and allowed origin in Rust and the workflow before distributing. Wi-Fi loads these same files from the desktop and needs no external service.
+**Hosting prerequisite for relay and certificate-free Wi-Fi:** GitHub Pages deploys `/docs` from the separately protected `receiver` branch, not `main`. Review changes to `docs/receive/` separately and promote those files through a pull request targeting `receiver` before releasing. Preserve v1 support for older clients. Keep `docs/receive/` static and free of analytics or third-party scripts. The release workflow compares the live receiver files with the release commit. Forks must change the receiver URL and allowed origin in Rust and the workflow before distributing. Direct HTTPS loads the receiver from the desktop. Deploy `offline.js` alongside the receiver. To test certificate-free Wi-Fi with a generated sample on a private LAN, install Chrome and make `playwright-core` resolvable by Node, then run `cargo test --manifest-path src-tauri/Cargo.toml --locked --bin quickdrop tests::lan_browser -- --ignored --exact`. This substitutes the local viewer assets for GitHub Pages but sends real encrypted LAN requests.
 
 ### Packaging
 

@@ -65,6 +65,7 @@ pub fn reply(channel: &Key, payload: Payload, receipt: &[u8; RECEIPT_LEN]) -> Op
         "image/jpeg" => 2,
         "image/png" => 3,
         "image/webp" => 4,
+        super::files::BATCH => 5,
         _ => return None,
     };
     let mut clear = Zeroizing::new(Vec::with_capacity(1 + RECEIPT_LEN + payload.bytes.len()));

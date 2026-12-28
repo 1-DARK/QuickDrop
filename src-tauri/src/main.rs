@@ -19,6 +19,7 @@ use tokio::sync::oneshot;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 mod channel;
+mod files;
 mod network;
 mod photo;
 mod tunnel;
@@ -200,6 +201,7 @@ async fn start_payload(
 ) -> Result<Ticket, String> {
     let endpoint = network::bind(ip, recipient).await?;
     let direct = endpoint.tls.is_some();
+    let lan_viewer = !recipient && !direct && !ip.is_loopback();
     let url = &endpoint.origin;
     let path = if recipient {
         format!("/{:032x}", rand::random::<u128>())
@@ -207,11 +209,23 @@ async fn start_payload(
         // Knowing only the LAN IP and port must not let a bystander exhaust the OTP attempts.
         format!("/{:016x}", rand::random::<u64>())
     };
-    let url = format!("{url}{path}");
     let sender = channel::Sender::new();
     let public_key = sender.public();
+    // The trusted viewer gets the LAN address and pinned key only via the QR
+    // fragment. No executable receiver is ever served over LAN HTTP.
+    let url = if lan_viewer {
+        format!(
+            "https://1-dark.github.io/QuickDrop/receive/#lan.{}{}.{}",
+            url.trim_start_matches("http://"),
+            path,
+            public_key
+        )
+    } else {
+        format!("{url}{path}")
+    };
     let token = (!recipient).then(|| format!("{:032x}", rand::random::<u128>()));
     let link = Zeroizing::new(match &token {
+        Some(value) if lan_viewer => format!("{url}.{value}"),
         Some(value) => format!("{url}#v2.{public_key}.{value}"),
         None => url.clone(),
     });
@@ -249,7 +263,7 @@ async fn start_payload(
         .with_state(shared.clone());
     // Direct HTTPS connections use the receiver built into this app. Never
     // serve executable code through the optional Cloudflare relay.
-    if direct || !recipient || cfg!(feature = "smoke") {
+    if direct || (!recipient && ip.is_loopback()) || (cfg!(feature = "smoke") && !lan_viewer) {
         let page = include_str!("../../docs/receive/index.html").replace(
             "name=\"local-key\" content=\"\"",
             &format!("name=\"local-key\" data-protocol=\"2\" content=\"{public_key}\""),
@@ -274,7 +288,23 @@ async fn start_payload(
             )
             .route("/receiver.js", get(move || async move { script(receiver) }));
     } else {
-        // No cross-origin access for the self-hosted and Wi-Fi receivers.
+        // Only the independent HTTPS viewer can read cross-origin replies.
+        if lan_viewer {
+            for action in ["claim", "receipt", "ready"] {
+                app = app.route(
+                    &format!("{path}/{action}"),
+                    axum::routing::options(|| async {
+                        (
+                            [
+                                ("access-control-allow-methods", "GET, POST"),
+                                ("access-control-allow-private-network", "true"),
+                            ],
+                            StatusCode::NO_CONTENT,
+                        )
+                    }),
+                );
+            }
+        }
         app = app.layer(axum::middleware::map_response(
             |mut response: axum::response::Response| async move {
                 response.headers_mut().insert(
@@ -380,12 +410,12 @@ async fn share(
     deliver(&state, ticket, recipient).await
 }
 #[tauri::command]
-async fn share_photo(
+async fn share_files(
     state: tauri::State<'_, Current>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<Ticket, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Choose a photo first.".into());
+        return Err("Choose files first.".into());
     };
     let recipient = match request
         .headers()
@@ -396,8 +426,8 @@ async fn share_photo(
         Some("self") => false,
         _ => return Err("Select a recipient before sharing.".into()),
     };
-    let photo = Payload::photo(bytes)?;
-    let ticket = start_payload(&state, photo, interface(recipient)?, recipient).await?;
+    let payload = files::prepare(bytes)?;
+    let ticket = start_payload(&state, payload, interface(recipient)?, recipient).await?;
     deliver(&state, ticket, recipient).await
 }
 #[tauri::command]
@@ -465,7 +495,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             share,
-            share_photo,
+            share_files,
             cancel,
             status,
             offline_qr,
@@ -557,6 +587,28 @@ mod tests {
             return String::from_utf8(plain[33..].to_vec()).unwrap();
         }
         String::from_utf8(data).unwrap()
+    }
+    #[test]
+    #[ignore = "Opens a LAN listener for a generated note; requires Chrome and playwright-core"]
+    fn lan_browser() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let current = Current::default();
+            let ticket = start(&current, "LAN test 🍃".into(), address().unwrap(), false)
+                .await
+                .unwrap();
+            let transfer = current.0.lock().unwrap().clone().unwrap();
+            let token = transfer.lock().unwrap().token.clone().unwrap();
+            assert!(ticket
+                .url
+                .starts_with("https://1-dark.github.io/QuickDrop/receive/#lan."));
+            let status = std::process::Command::new("node")
+                .arg("smoke/lan.cjs")
+                .env("SAMPLE_QR", format!("{}.{token}", ticket.url))
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert_eq!(transfer.lock().unwrap().status, "delivered");
+        });
     }
     #[test]
     fn transfers() {

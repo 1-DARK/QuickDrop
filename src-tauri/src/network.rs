@@ -1,4 +1,5 @@
-//! Only the local cloudflared upstream and loopback tests may use cleartext HTTP.
+//! Without configured TLS, LAN clients can only use the encrypted data API.
+//! Browser code and the sender key must be supplied independently of that API.
 use super::address;
 use axum::{http::StatusCode, response::IntoResponse, Router};
 use hyper::server::conn::http1;
@@ -84,6 +85,28 @@ fn identity(dir: &Path, name: &str, host: &str) -> Result<TlsAcceptor, String> {
     Ok(TlsAcceptor::from(Arc::new(config)))
 }
 
+fn use_viewer(dir: &Path, settings: &Settings, ip: Ipv4Addr) -> bool {
+    ip.is_private()
+        && settings.wifi_host.is_none()
+        && ["wifi-chain.pem", "wifi-key.pem"].iter().all(|name| {
+            std::fs::symlink_metadata(dir.join(name))
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        })
+}
+
+#[test]
+fn viewer_only_for_unconfigured_private_networks() {
+    let dir = tempfile::tempdir().unwrap();
+    let ip = Ipv4Addr::new(192, 168, 1, 20);
+    let mut settings = Settings::default();
+    assert!(use_viewer(dir.path(), &settings, ip));
+    assert!(!use_viewer(dir.path(), &settings, Ipv4Addr::LOCALHOST));
+    settings.wifi_host = Some("drop.example".into());
+    assert!(!use_viewer(dir.path(), &settings, ip));
+    std::fs::write(dir.path().join("wifi-key.pem"), b"invalid").unwrap();
+    assert!(!use_viewer(dir.path(), &Settings::default(), ip));
+}
+
 pub async fn bind(ip: Ipv4Addr, internet: bool) -> Result<Endpoint, String> {
     let dir = dirs::config_dir()
         .ok_or("No application configuration directory.")?
@@ -107,7 +130,7 @@ pub async fn bind(ip: Ipv4Addr, internet: bool) -> Result<Endpoint, String> {
             );
         }
         (ip, 0, ip.to_string(), None)
-    } else if let Some(host) = settings.internet_host.filter(|_| internet) {
+    } else if let Some(host) = settings.internet_host.clone().filter(|_| internet) {
         let port = settings.internet_port.unwrap_or(8443);
         if port == 0 {
             return Err("Set a fixed internetPort for direct sharing.".into());
@@ -119,6 +142,8 @@ pub async fn bind(ip: Ipv4Addr, internet: bool) -> Result<Endpoint, String> {
             host,
             Some(tls),
         )
+    } else if !internet && use_viewer(&dir, &settings, ip) {
+        (ip, 0, ip.to_string(), None)
     } else {
         let host = settings.wifi_host.unwrap_or_else(|| ip.to_string());
         let tls = identity(&dir, "wifi", &host)?;

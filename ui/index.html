@@ -33,11 +33,11 @@
 <div class="heading">
 <h1><svg viewBox="0 0 24 24"><path d="M14 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-8M17 3a2.8 2.8 0 0 1 4 4L12 16l-5 1 1-5Z"/></svg>Note</h1>
 <div class="actions">
-<input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
-<button id="choose" title="Choose a photo to share over Wi-Fi"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4 19 5-5 3 3 5-6 4 5"/></svg>Photo</button>
+<input id="file" type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.md,.docx,.xlsx,.pptx" hidden>
+<button id="choose" title="Select or drop up to 10 photos and documents (10 MiB total)"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4 19 5-5 3 3 5-6 4 5"/></svg>Files</button>
 <button id="clipboard" hidden title="Share copied text without replacing this note"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M8 12h8m-8 4h5"/></svg>Share clipboard</button>
 <button id="clear" disabled><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>Clear</button></div></div>
-<textarea autofocus aria-label="Note" placeholder="Type or paste your text here…" spellcheck="false" maxlength="16000"></textarea>
+<textarea autofocus aria-label="Note" placeholder="Type a note or drop photos and documents here…" spellcheck="false" maxlength="16000"></textarea>
 <svg class="plane" viewBox="0 0 192 70" aria-hidden="true">
 <path d="M4 51C39 73 98 16 74 15S56 83 140 35" stroke-dasharray="4 5" stroke-width="1.5"/>
 <path fill="#ffdc82" d="M132 25 184 5 165 57 154 36Z"/>
@@ -71,14 +71,15 @@
 <p>1. Connect your computer and phone to the same trusted Wi-Fi network.</p>
 <p>2. Type a note and choose <b>Save &amp; share</b>. <span id="clip-help" hidden>Or choose <b>Share clipboard</b> to send copied text without changing your note.</span> Keep QuickDrop open.</p>
 <p>3. Scan the QR code with your phone’s camera, or open the displayed address in your browser and enter the six digits.</p>
-<p>One phone can open the note within five minutes. Two wrong codes across all devices close the transfer. Wi-Fi requires a trusted HTTPS certificate configured on this computer. Never bypass a browser certificate warning. Your note stays in memory until you clear it or quit.</p>
+<p>One phone can open the note within five minutes. Two wrong codes across all devices close the transfer. No certificate? Scan with a browser that allows local network access. The phone loads the receiver from GitHub Pages on first use; encrypted content stays on Wi-Fi. Configured HTTPS still works fully offline. Never bypass certificate warnings. Your note stays in memory until you clear it or quit.</p>
 <button class="primary close">Got it</button>
 </dialog>
 <dialog id="preview">
-<h2>Share a photo</h2>
+<h2>Share files</h2>
 <p id="filename"></p>
-<img alt="Selected photo">
-<p>QuickDrop removes metadata, including GPS location, from the shared copy. <span id="photo-route">Use trusted Wi-Fi.</span></p>
+<div id="selection"></div>
+<p id="privacy"></p>
+<p id="photo-route">Use trusted Wi-Fi.</p>
 <button class="primary" id="send-photo">Share over Wi-Fi</button>
 <button class="close">Cancel</button>
 </dialog>
@@ -101,6 +102,7 @@
 <section>
 <p id="scan-tip">Use your phone’s camera on the same Wi-Fi.</p>
 <img alt="One-time QR code" width="208" height="208">
+<p id="lan-tip" hidden>Allow local network access. First use needs internet for the receiver page only.</p>
 <p id="local-tip">Or visit <b id="url"></b><br>and enter this code</p>
 <div id="remote" hidden>
 <input readonly aria-label="Internet link" id="link">

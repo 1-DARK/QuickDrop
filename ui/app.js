@@ -145,7 +145,8 @@ async function refresh() {
     return
   }
   clearInterval(poll)
-  $('#ticket h2').textContent = state === 'delivered' ? (ticket.dataset.kind === 'photo' ? 'Photo delivered' : 'Note delivered') : 'Sharing stopped'
+  const label = { photo: 'Photo', text: 'Note', files: 'Files', file: 'File' }[ticket.dataset.kind]
+  $('#ticket h2').textContent = state === 'delivered' ? `${label} delivered` : 'Sharing stopped'
   $('#timer').textContent = {
     delivered: 'The receiving browser confirmed delivery. The link is now inactive.',
     unconfirmed: 'Delivery not confirmed. The link was used. Check with the recipient before sharing again.',
@@ -242,12 +243,15 @@ function showTicket({url, code, qr}, title, kind) {
     ticket.dataset.kind = kind
     ticket.dataset.remote = String(recipient)
     $('#remote').hidden = !recipient
-    $('#local-tip').hidden = recipient
-    $('#ticket strong').hidden = recipient
+    const lan = !recipient && url.startsWith('https://1-dark.github.io/QuickDrop/receive/#lan.')
+    $('#lan-tip').hidden = !lan
+    if (lan) title = 'Scan to receive over Wi-Fi'
+    $('#local-tip').hidden = recipient || lan
+    $('#ticket strong').hidden = recipient || lan
     $('#link').value = recipient ? url : ''
     $('#copy-link').textContent = 'Copy link'
     $('#reveal').textContent = 'Show OTP'
-    $('#scan-tip').textContent = recipient ? 'Send the link or QR. Give the OTP separately.' : 'Use your phone’s camera on the same Wi-Fi.'
+    $('#scan-tip').textContent = recipient ? 'Send the link or QR. Give the OTP separately.' : lan ? 'Use the same Wi-Fi and a compatible browser such as Chrome on Android.' : 'Use your phone’s camera on the same Wi-Fi.'
     if (recipient) title = 'Encrypted internet link'
     $('#url').textContent = url
     $('#ticket img').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr)
@@ -263,59 +267,103 @@ function showTicket({url, code, qr}, title, kind) {
 const fileInput = $('#file')
 const preview = $('#preview')
 const sendPhoto = $('#send-photo')
-const selectedImage = $('#preview img')
+const selection = $('#selection')
+const types = new Map(Object.entries({ jpg:1, jpeg:1, png:1, webp:1, pdf:5, txt:6, csv:7, md:8, docx:9, xlsx:10, pptx:11 }))
+let selected = []
 function photoError(message) {
   $('#error p').textContent = String(message)
   $('#error').showModal()
 }
 $('#choose').onclick = () => fileInput.click()
-fileInput.onchange = async () => {
-  const file = fileInput.files[0]
-  if (!file) return
-  if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
-    fileInput.value = ''
-    return photoError('Choose a JPEG, PNG or WebP photo up to 10 MiB.')
+fileInput.onchange = () => chooseFiles(Array.from(fileInput.files))
+function fileDrag(e) { return Array.from(e.dataTransfer?.types || []).includes('Files') }
+window.addEventListener('dragover', e => {
+  if (!fileDrag(e)) return
+  e.preventDefault()
+  const allowed = !installing && !$('#choose').disabled && !$('dialog[open]')
+  e.dataTransfer.dropEffect = allowed ? 'copy' : 'none'
+  document.body.classList.toggle('dropping', allowed)
+})
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping') })
+window.addEventListener('drop', e => {
+  document.body.classList.remove('dropping')
+  if (!fileDrag(e)) return
+  e.preventDefault()
+  if (Array.from(e.dataTransfer.items).some(i => i.webkitGetAsEntry?.()?.isDirectory)) {
+    if (!$('dialog[open]')) photoError('Drop individual files, not folders.')
+    return
   }
-  $('#filename').textContent = file.name + ' · ' + (file.size / 1048576).toFixed(2) + ' MiB'
-  selectedImage.src = URL.createObjectURL(file)
+  chooseFiles(Array.from(e.dataTransfer.files))
+})
+async function chooseFiles(files) {
+  fileInput.value = ''
+  if (!files.length || installing || $('#choose').disabled || $('dialog[open]')) return
+  if (offline) return photoError('Offline QR is for text only. Select Myself or Someone to share files.')
+  const total = files.reduce((n, f) => n + f.size, 0)
+  if (files.length > 10 || files.some(f => !f.size) || total > 10 * 1048576) return photoError('Choose 1–10 non-empty files, up to 10 MiB in total.')
+  const items = files.map(file => ({ file, kind: types.get(file.name.match(/\.([^.]+)$/)?.[1].toLowerCase()) }))
+  if (items.some(i => !i.kind)) return photoError('Supported: JPEG, PNG, WebP, PDF, TXT, CSV, Markdown, DOCX, XLSX and PPTX.')
+  selected = items
+  const photos = items.filter(i => i.kind === 1).length
+  $('#filename').textContent = `${files.length} ${files.length === 1 ? 'file' : 'files'} · ${Math.ceil(total / 1024)} KiB`
+  $('#privacy').textContent = [photos ? 'Photo metadata is removed.' : '', photos < files.length ? 'Documents are sent unchanged and can contain private metadata.' : '', 'Original filenames stay here.'].filter(Boolean).join(' ')
   sendPhoto.disabled = true
   preview.showModal()
   try {
-    await selectedImage.decode()
-    if (fileInput.files[0] === file) sendPhoto.disabled = false
+    await Promise.all(items.map(async ({file, kind}) => {
+      const row = document.createElement('div')
+      row.textContent = file.name
+      selection.append(row)
+      if (kind === 1) {
+        const img = new Image()
+        row.prepend(img)
+        img.src = URL.createObjectURL(file)
+        await img.decode()
+      }
+    }))
+    if (preview.open && selected === items) sendPhoto.disabled = false
   } catch {
-    if (preview.open && fileInput.files[0] === file) {
+    if (preview.open && selected === items) {
       preview.close()
-      photoError('This image could not be opened. Choose another photo.')
+      photoError('A photo could not be opened. Nothing was shared.')
     }
   }
 }
 preview.onclose = () => {
-  URL.revokeObjectURL(selectedImage.src)
-  selectedImage.removeAttribute('src')
+  for (const img of selection.querySelectorAll('img')) URL.revokeObjectURL(img.src)
+  selection.replaceChildren()
+  selected = []
   fileInput.value = ''
   $('#filename').textContent = ''
 }
 sendPhoto.onclick = async () => {
-  const file = fileInput.files[0]
+  const items = selected
+  const kind = items.length > 1 ? 'files' : items[0].kind === 1 ? 'photo' : 'file'
   sendPhoto.disabled = true
   let bytes
   try {
-    bytes = await file.arrayBuffer()
-    if (!preview.open) return
+    const parts = []
+    for (const { file, kind } of items) {
+      const header = new Uint8Array(5)
+      header[0] = kind
+      new DataView(header.buffer).setUint32(1, file.size)
+      parts.push(header, file)
+    }
+    bytes = await new Blob(parts).arrayBuffer()
+    if (!preview.open || items !== selected) return
     if (recipient && !await confirmInternet()) {
       sendPhoto.disabled = false
       return
     }
     sharing = recipient
-    const result = await invoke('share_photo', bytes, { headers: { 'x-quickdrop-recipient': recipient ? 'other' : 'self' } })
+    const result = await invoke('share_files', bytes, { headers: { 'x-quickdrop-recipient': recipient ? 'other' : 'self' } })
     if (!preview.open || (recipient && !internet.open)) {
       sendPhoto.disabled = false
       return invoke('cancel')
     }
     endConnect()
     preview.close()
-    showTicket(result, 'Scan for photo', 'photo')
+    showTicket(result, `Scan for ${kind}`, kind)
   } catch (error) {
     if (sharing && !internet.open) {
       sendPhoto.disabled = false
