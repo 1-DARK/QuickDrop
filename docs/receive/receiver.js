@@ -4,7 +4,9 @@ const form = $('form'), message = $('p'), note = $('textarea')
 
 function destination() {
   const local = $('meta[name="local-key"]').content
-  const hash = location.hash.slice(1)
+  const upload = location.hash.startsWith('#send.')
+  const hash = location.hash.slice(upload ? 6 : 1)
+  if (upload && !hash) throw Error()
   history.replaceState(null, '', location.pathname)
   if (location.protocol !== 'https:' && location.hostname !== '127.0.0.1') throw Error()
   if (local) {
@@ -12,7 +14,8 @@ function destination() {
     const v2 = $('meta[name="local-key"]').dataset.protocol === '2'
     const scan = /^v([12])\.([\w-]{43})\.([a-f0-9]{32})$/.exec(hash)
     if (hash && (scan?.[2] !== local || scan[1] !== (v2 ? '2' : '1'))) throw Error()
-    return { base: location.pathname.replace(/\/$/, ''), key: local, token: scan?.[3], v2 }
+    if (upload && (!v2 || !scan)) throw Error()
+    return { base: location.pathname.replace(/\/$/, ''), key: local, token: scan?.[3], v2, upload }
   }
   if (hash.startsWith('lan.')) {
     // Accept only a canonical private IPv4 and generated path, never arbitrary URLs.
@@ -23,11 +26,12 @@ function destination() {
     const [a,b] = octets
     if (octets.join('.') !== ip || octets.some(n => n > 255) || Number(port) < 1024 || Number(port) > 65535 ||
         !(a === 10 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168))) throw Error()
-    return { base: `http://${ip}:${port}/${path}`, key, token, v2: true, lan: true }
+    if (upload && !token) throw Error()
+    return { base: `http://${ip}:${port}/${path}`, key, token, v2: true, lan: true, upload }
   }
   // Keep the existing v0.1.4 receiver protocol working during upgrades.
   const remote = /^v([12])\.([a-z0-9-]{1,63})\.([a-f0-9]{32})\.([\w-]{43})$/.exec(hash)
-  if (location.protocol !== 'https:' || !remote) throw Error()
+  if (upload || location.protocol !== 'https:' || !remote) throw Error()
   return { base: `https://${remote[2]}.trycloudflare.com/${remote[3]}`, key: remote[4], v2: remote[1] === '2', relay: true }
 }
 
@@ -171,7 +175,82 @@ async function openTransfer(target, code) {
   }
 }
 
+function prepareUpload(target) {
+  const text = $('#phone-note'), picker = $('#phone-files'), send = $('#send'), remove = $('#remove-files')
+  const types = new Map(Object.entries({ jpg:1, jpeg:1, png:1, webp:1, pdf:5, txt:6, csv:7, md:8, docx:9, xlsx:10, pptx:11 }))
+  const kind = f => types.get(f.name.match(/\.([^.]+)$/)?.[1].toLowerCase())
+  $('#title').textContent = 'Send to computer'
+  $('#upload').hidden = false
+  function validate() {
+    const files = Array.from(picker.files)
+    const size = files.reduce((n, f) => n + f.size, 0)
+    const invalid = files.length > 10 || size > 10 * 1048576 || files.some(f => !f.size || !kind(f))
+    remove.hidden = !files.length
+    text.disabled = !!files.length
+    picker.disabled = !!text.value.trim() || !target.token
+    send.disabled = !target.token || invalid || (!files.length && !text.value.trim())
+    $('#phone-summary').textContent = files.length ? `${files.length} selected · ${Math.ceil(size / 1024)} KiB` : 'JPG, PNG, WebP, PDF, TXT, CSV, MD, DOCX, XLSX, PPTX'
+    message.textContent = invalid ? 'Choose 1–10 supported, non-empty files up to 10 MiB total. For HEIC, first export to JPEG.' : ''
+  }
+  picker.onchange = text.oninput = validate
+  remove.onclick = () => { picker.value = ''; validate() }
+  window.addEventListener('pagehide', () => { target.token = ''; send.disabled = true }, { once:true })
+  send.onclick = async () => {
+    validate()
+    if (send.disabled || !target.token) return
+    send.disabled = text.disabled = picker.disabled = remove.disabled = true
+    const files = Array.from(picker.files)
+    message.textContent = 'Encrypting…'
+    let phone, clear
+    try {
+      const parts = [new Uint8Array([0x21]), target.token, new Uint8Array([files.length ? 2 : 1])]
+      if (!files.length) parts.push(text.value)
+      for (const file of files) {
+        const header = new Uint8Array(5)
+        header[0] = kind(file)
+        new DataView(header.buffer).setUint32(1, file.size)
+        parts.push(header, file)
+      }
+      clear = new Uint8Array(await new Blob(parts).arrayBuffer())
+      if (!target.token) return
+      const desktop = Uint8Array.from(atob(target.key.replace(/-/g, '+').replace(/_/g, '/') + '='), c => c.charCodeAt(0))
+      phone = nacl.box.keyPair()
+      const nonce = nacl.randomBytes(nacl.box.nonceLength)
+      const cipher = nacl.box(clear, nonce, desktop, phone.secretKey)
+      clear.fill(0)
+      message.textContent = 'Sending over Wi-Fi…'
+      const res = await request(target.base + '/upload', new Blob([phone.publicKey, nonce, cipher]), 90000)
+      if (res.status === 422) {
+        remove.disabled = false
+        picker.value = ''
+        validate()
+        message.textContent = 'Nothing sent. Check the file formats and try another selection.'
+        return
+      }
+      if (!res.ok || res.headers.get('content-length') !== '65') throw Error()
+      const reply = new Uint8Array(await res.arrayBuffer())
+      if (reply.length !== 65) throw Error()
+      const proof = nacl.box.open(reply.subarray(24), reply.subarray(0, 24), desktop, phone.secretKey)
+      if (!proof || proof[0] !== 0x22 || !nacl.verify(proof.subarray(1), nonce)) throw Error()
+      target.token = text.value = picker.value = ''
+      $('#phone-summary').textContent = ''
+      $('#upload').hidden = true
+      $('#title').textContent = 'Received by computer'
+      message.textContent = 'Review it on the computer within five minutes. Nothing was saved automatically.'
+    } catch {
+      target.token = ''
+      text.disabled = false
+      $('#title').textContent = 'Delivery not confirmed'
+      message.textContent = 'Check the computer first. If needed, scan a new code on the same Wi-Fi and allow local network access.'
+    } finally {
+      phone?.secretKey.fill(0)
+      clear?.fill(0)
+    }
+  }
+}
+
 window.addEventListener('pagehide', () => {
+  if ($('#upload')) $('#phone-note').value = $('#phone-files').value = ''
   clearFiles()
   note.value = $('#code').value = ''
   if ($('img').src) URL.revokeObjectURL($('img').src)
@@ -195,7 +274,9 @@ try {
   const target = destination()
   if (!window.nacl || !window.crypto?.getRandomValues) throw Error()
   form.onsubmit = e => { e.preventDefault(); openTransfer(target, $('#code').value) }
-  if (target.token) {
+  if (target.upload) {
+    prepareUpload(target)
+  } else if (target.token) {
     openTransfer(target, target.token)
     delete target.token
   } else {
