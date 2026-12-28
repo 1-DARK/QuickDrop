@@ -18,7 +18,7 @@
   <a href="#install">Install</a> · <a href="#first-transfer">Send to phone</a> · <a href="#receive-from-phone-v017">Receive from phone</a> · <a href="#file-types-and-privacy">File limits</a> · <a href="#privacy">Privacy</a> · <a href="#development">Development</a>
 </p>
 
-**New in [v0.1.7](https://github.com/1-DARK/QuickDrop/releases/tag/v0.1.7):** Click **Receive from phone** to get a note, photos or documents on your computer. Review them before saving. You can also see the installed version beneath the QuickDrop name and in **Help (?)**.
+**New in [v0.1.8](https://github.com/1-DARK/QuickDrop/releases/tag/v0.1.8):** Preview a received note on your phone, then tap **WhatsApp**, **Email** or **X** to open a draft. The selected service receives the text when you tap, even if you never send the draft. For long notes, use **Copy text** and paste into the app. Offline QR codes open directly in your scanner, not the phone receiver.
 
 | What you want to do | Choose on your computer | Connection |
 | :--- | :--- | :--- |
@@ -36,7 +36,7 @@ For Wi-Fi transfers, the phone needs internet on its first visit to load the [br
 | macOS · Apple Silicon | [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg) | Quit any running copy, open the disk image, and drag **QuickDrop** into **Applications**. |
 | Windows · x64 | [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe) | Run the installer for your user account, then open **QuickDrop** from Start. Requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 
-**Community builds, including v0.1.7:** The Mac app is ad-hoc signed, not Apple notarized. The Windows installer has no publisher signature. Gatekeeper or SmartScreen may warn or block installation. In-app updates on both platforms still require a valid QuickDrop signature. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
+**Community builds, including v0.1.8:** The Mac app is ad-hoc signed, not Apple notarized. The Windows installer has no publisher signature. Gatekeeper or SmartScreen may warn or block installation. In-app updates on both platforms still require a valid QuickDrop signature. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
 
 ### Updates
 

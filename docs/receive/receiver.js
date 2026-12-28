@@ -258,6 +258,28 @@ window.addEventListener('pagehide', () => {
   $('a').removeAttribute('href')
   $('section').hidden = $('#photo').hidden = true
 })
+// Build the outgoing URL only on tap. Never include the transfer URL or code.
+for (const [id, prefix] of Object.entries({
+  whatsapp: 'https://wa.me/?text=',
+  email: 'mailto:?body=',
+  x: 'https://twitter.com/intent/tweet?text='
+})) {
+  const button = $('#' + id)
+  if (!button) continue // A cached receiver page may predate the share buttons.
+  button.onclick = () => {
+    if (!note.value || $('section').hidden) return
+    const text = id === 'email' ? note.value.replace(/\n/g, '\r\n') : note.value
+    const url = prefix + encodeURIComponent(text)
+    // Avoid silently truncating long notes in mobile URL handlers.
+    if (url.length > 2000) {
+      message.textContent = 'This note is too long for a share link. Tap Copy text and paste it into the app.'
+      return
+    }
+    if (id === 'email') location.href = url
+    else window.open(url, '_blank', 'noopener,noreferrer')
+  }
+}
+
 $('#copy').onclick = async () => {
   note.focus(); note.select(); note.setSelectionRange(0, note.value.length)
   try {
