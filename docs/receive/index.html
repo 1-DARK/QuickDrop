@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="local-key" content="">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self' https://*.trycloudflare.com; img-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self' https://*.trycloudflare.com http:; img-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>QuickDrop</title>
 <style>
 *{box-sizing:border-box}body{margin:8vh auto;padding:20px;max-width:640px;background:#f3f6f5;color:#172723;font:16px system-ui}
@@ -30,6 +30,7 @@ textarea,input{background:white;color:#172723}
 <img alt="Shared photo" style="display:block;width:100%;max-height:55vh;object-fit:contain;border-radius:12px">
 <a download style="display:block;margin-top:16px;text-align:center;padding:15px;border-radius:12px;color:white;background:#08765b;text-decoration:none">Download photo</a>
 </div>
+<div id="files" hidden></div>
 <p role="status"></p>
 <noscript>Enable JavaScript to open an encrypted transfer.</noscript>
 <script src="nacl-fast.min.js"></script>
