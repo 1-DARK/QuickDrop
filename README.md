@@ -71,7 +71,7 @@ If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the download
 | **Phone needs** | A QR reader that displays text | A browser on the same network |
 
 > [!TIP]
-> **Save & share** creates a snapshot in memory, not a file. Sharing a photo or clipboard text leaves your draft untouched. Choose **Back to note** to stop an active Wi-Fi transfer.
+> **Save & share** keeps your note in memory. Large file transfers use encrypted temporary storage. Sharing a photo or clipboard text leaves your draft untouched. Choose **Back to note** to stop an active Wi-Fi transfer.
 
 ## Receive from phone (v0.1.7)
 
