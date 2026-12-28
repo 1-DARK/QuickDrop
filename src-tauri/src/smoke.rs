@@ -60,7 +60,7 @@ pub fn run() {
     builder()
         .invoke_handler(tauri::generate_handler![
             share,
-            share_photo,
+            share_files,
             cancel,
             status,
             offline_qr,

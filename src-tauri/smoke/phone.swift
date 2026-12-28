@@ -34,6 +34,11 @@ let script = """
    document.querySelector('#code').value='\(code)'
    form.requestSubmit()
  }
+ if (!document.querySelector('#files').hidden) {
+   const files = [...document.querySelectorAll('#files a')]
+   return files.map(a => a.download).join(',') === 'QuickDrop-1.png,QuickDrop-2.png,QuickDrop-3.pdf,QuickDrop-4.txt' &&
+     files.every(a => a.href.startsWith('blob:')) && files.slice(0,2).every(a => a.querySelector('img').naturalWidth === 42)
+ }
  if (!document.querySelector('#photo').hidden) {
    const img = document.querySelector('img'), link = document.querySelector('a')
    return img.naturalWidth === 42 && img.naturalHeight === 25 && link.href === img.src && link.download === 'QuickDrop.png'

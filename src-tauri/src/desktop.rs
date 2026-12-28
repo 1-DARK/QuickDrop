@@ -15,13 +15,18 @@ pub fn configure(builder: Builder<Wry>) -> Builder<Wry> {
     builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
-            let result = app
-                .global_shortcut()
-                .on_shortcut("Command+Shift+D", |app, _, event| {
+            let result = app.global_shortcut().on_shortcut(
+                if cfg!(feature = "smoke") {
+                    "Command+Shift+Alt+D"
+                } else {
+                    "Command+Shift+D"
+                },
+                |app, _, event| {
                     if event.state == ShortcutState::Pressed {
                         reveal(app)
                     }
-                });
+                },
+            );
             if let Err(err) = &result {
                 eprintln!("QuickDrop shortcut unavailable: {err}")
             }
