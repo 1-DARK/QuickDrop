@@ -12,6 +12,7 @@
     clearTimeout(poll)
     qr.removeAttribute('src')
     note.value = message.textContent = timer.textContent = ''
+    $('#receive-progress').hidden = true
     list.replaceChildren()
     qr.hidden = accept.hidden = note.hidden = list.hidden = true
     accept.onclick = null
@@ -43,7 +44,7 @@
       return
     }
     title.textContent = files.length === 1 ? 'File received' : `${files.length} files received`
-    message.textContent = 'Nothing saved yet. Only save files you expected. Documents may contain private metadata.'
+    message.textContent = 'Nothing saved yet. Only save files you expected. Archives and installers may contain harmful software.'
     for (const [ext, size] of files) {
       const item = document.createElement('li')
       item.textContent = `QuickDrop-${list.children.length + 1}.${ext} · ${Math.ceil(size / 1024)} KiB`
@@ -65,8 +66,10 @@
   async function refreshInbox(id) {
     if (id !== generation || !dialog.open) return
     try {
-      const [state, seconds] = await invoke('status')
+      const [state, seconds, , progress] = await invoke('status')
       if (id !== generation || !dialog.open || state === 'saved') return
+      $('#receive-progress').hidden = !progress
+      if (progress) message.textContent = 'Receiving · ' + transferProgress($('#receive-progress'), progress)
       if (state === 'received' && !reviewed) {
         const review = await invoke('review_phone')
         if (id !== generation || !dialog.open) return

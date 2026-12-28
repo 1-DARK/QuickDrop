@@ -61,26 +61,158 @@ function clearFiles() {
   list.hidden = true
 }
 
-async function displayFiles(data) {
+// Downloads stay opaque. Supply the actual MIME type only to the OS share sheet.
+const shareTypes = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+  gif: 'image/gif', heic: 'image/heic', heif: 'image/heif', pdf: 'application/pdf',
+  txt: 'text/plain', csv: 'text/csv', md: 'text/markdown',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  zip: 'application/zip', rar: 'application/vnd.rar', apk: 'application/vnd.android.package-archive',
+  exe: 'application/vnd.microsoft.portable-executable', mp4: 'video/mp4', mov: 'video/quicktime',
+  m4v: 'video/x-m4v', webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo',
+  mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac',
+  flac: 'audio/flac', ogg: 'audio/ogg', opus: 'audio/ogg'
+}
+
+function addFileShare(link, blob) {
+  const name = link.download, type = shareTypes[name.split('.').pop()]
+  const group = document.createElement('div')
+  group.className = 'file-share'
+  group.setAttribute('role', 'group')
+  group.setAttribute('aria-label', `Share ${name}`)
+  const status = document.createElement('small')
+  status.setAttribute('role', 'status')
+  const hint = 'Choose the app in your phone’s share menu. Available apps depend on the file type and size.'
+  status.textContent = hint
+  const fallback = {
+    WhatsApp: 'Download the file, then use Attach → Document in WhatsApp.',
+    Email: 'Download the file and attach it in your mail app. Attachment size limits apply.',
+    X: 'X accepts supported photos, GIFs and videos, not arbitrary files. Download compatible media and add it to a post.'
+  }
+  for (const [app, help] of Object.entries(fallback)) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = app
+    button.setAttribute('aria-label', `Share ${name} via ${app} using the phone share menu`)
+    button.onclick = async () => {
+      if (exited) return
+      try {
+        // Web Share cannot preselect an app. Never forward a one-use URL or OTP.
+        const payload = {files: [new File([blob], name, {type})]}
+        if (!navigator.share || !navigator.canShare?.(payload)) {
+          status.textContent = help
+          return
+        }
+        status.textContent = `Choose ${app === 'Email' ? 'your mail app' : app} in the share menu. ${help}`
+        for (const b of group.querySelectorAll('button')) b.disabled = true
+        await navigator.share(payload)
+        status.textContent = hint
+      } catch (error) {
+        status.textContent = error.name === 'AbortError' ? hint : help
+      } finally {
+        for (const b of group.querySelectorAll('button')) b.disabled = false
+      }
+    }
+    group.append(button)
+  }
+  group.append(status)
+  link.style.marginBottom = '8px'
+  link.after(group)
+}
+
+// Index is the wire ID in src-tauri/src/files.rs. Only types 2–4 get inline previews.
+const extensions = ['', '', 'jpeg', 'png', 'webp', 'pdf', 'txt', 'csv', 'md', 'docx', 'xlsx', 'pptx',
+  'gif', 'heic', 'heif', 'zip', 'rar', 'apk', 'exe', 'mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi',
+  'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus']
+
+const chunkSize = 2 * 1048576
+let exited = false
+function fileLimit(kind) {
+  if (kind <= 4 || (kind >= 12 && kind <= 14)) return 50
+  if (kind >= 6 && kind <= 8) return 25
+  if (kind >= 15 && kind <= 18) return 500
+  if ((kind >= 19 && kind <= 24) || kind === 32) return 1000
+  return 100
+}
+function progress(done, total, started) {
+  const bar = $('progress')
+  if (bar) { bar.hidden = false; bar.max = total; bar.value = done }
+  const speed = done / Math.max(0.001, (performance.now() - started) / 1000)
+  message.textContent = `${Math.floor(done * 100 / total)}% · ${(speed / 1e6).toFixed(2)} MB/s · ${Math.ceil((total - done) / speed)}s remaining`
+}
+// Leave headroom for LAN preflights under the server's connection budget.
+async function pace(previous) {
+  const delay = previous + 220 - performance.now()
+  if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
+  if (exited) throw Error()
+  return performance.now()
+}
+async function receiveParts(target, manifest, sender, phone) {
+  if (!manifest.length || manifest.length % 5 || manifest.length > 250) throw Error()
+  const entries = []
+  let total = 0
+  for (let i = 0; i < manifest.length; i += 5) {
+    const kind = manifest[i], size = new DataView(manifest.buffer, manifest.byteOffset + i + 1, 4).getUint32(0)
+    if (!extensions[kind] || !size) throw Error()
+    total += size
+    entries.push({kind, size})
+  }
+  if (total > (target.relay ? 1e8 : 1e9)) throw Error()
+  const started = performance.now(), blobs = []
+  let done = 0, last = started, receipt
+  $('#title').textContent = 'Receiving files…'
+  for (const {kind, size} of entries) {
+    const chunks = []
+    for (let remaining = size; remaining > 0;) {
+      last = await pace(last)
+      const query = new Uint8Array(5), nonce = nacl.randomBytes(24)
+      query[0] = 0x17
+      new DataView(query.buffer).setUint32(1, done)
+      const res = await request(target.base + '/part', new Blob([nonce, nacl.box(query, nonce, sender, phone.secretKey)]), 90000)
+      if (!res.ok || exited) throw Error()
+      const packet = new Uint8Array(await res.arrayBuffer())
+      if (packet.length <= 77 || packet.length > chunkSize + 77) throw Error()
+      const block = nacl.box.open(packet.subarray(24), packet.subarray(0, 24), sender, phone.secretKey)
+      try {
+        if (!block || block[0] !== 0x18 || new DataView(block.buffer, block.byteOffset + 1, 4).getUint32(0) !== done) throw Error()
+        const bytes = block.subarray(37)
+        if (!bytes.length || bytes.length > remaining) throw Error()
+        chunks.push(new Blob([bytes]))
+        remaining -= bytes.length
+        done += bytes.length
+        if (done === total) receipt = block.slice(5, 37)
+        progress(done, total, started)
+      } finally { block?.fill(0) }
+    }
+    blobs.push(new Blob(chunks, {type: kind <= 4 ? `image/${extensions[kind]}` : 'application/octet-stream'}))
+  }
+  if (exited) throw Error()
+  await displayFiles(manifest, blobs)
+  return receipt
+}
+
+async function displayFiles(data, blobs = null) {
   const list = $('#files')
-  const extensions = ['', '', 'jpeg', 'png', 'webp', 'pdf', 'txt', 'csv', 'md', 'docx', 'xlsx', 'pptx']
   let count = 0
   try {
     while (data.length) {
       const kind = data[0], ext = extensions[kind]
-      if (!ext || data.length < 5 || ++count > 10) throw Error()
+      if (!ext || data.length < 5 || ++count > 50) throw Error()
       const size = new DataView(data.buffer, data.byteOffset + 1, 4).getUint32(0)
-      if (!size || size > data.length - 5) throw Error()
+      if (!size || (blobs ? blobs[count - 1]?.size !== size : size > data.length - 5)) throw Error()
       const photo = kind <= 4
-      const blob = new Blob([data.subarray(5, 5 + size)], { type: photo ? `image/${ext}` : 'application/octet-stream' })
-      data = data.subarray(5 + size)
+      const blob = blobs ? blobs[count - 1] : new Blob([data.subarray(5, 5 + size)], { type: photo ? `image/${ext}` : 'application/octet-stream' })
+      data = data.subarray(blobs ? 5 : 5 + size)
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
       a.download = `QuickDrop-${count}.${ext}`
       a.textContent = `Download ${count} · ${ext.toUpperCase()} · ${Math.ceil(size / 1024)} KiB`
       a.style.cssText = 'display:block;margin:18px 0;padding:14px;background:#08765b;color:white;border-radius:12px'
       list.append(a)
-      if (photo) {
+      addFileShare(a, blob)
+      if (photo && (!blobs || size <= chunkSize)) {
         const img = new Image()
         img.alt = `Photo ${count}`
         img.style.cssText = 'display:block;width:100%;max-height:35vh;object-fit:contain;margin-bottom:10px'
@@ -91,13 +223,13 @@ async function displayFiles(data) {
     }
     if (!count) throw Error()
     $('#title').textContent = count === 1 ? 'Your file' : `${count} files`
-    message.textContent = 'Save each file before leaving. Only open documents from someone you trust.'
+    message.textContent = 'Save files before leaving. Only open trusted files. Archives and installers can contain harmful software.'
     list.hidden = false
   } catch (error) { clearFiles(); throw error }
 }
 
 async function display(kind, data) {
-  if (kind === 5 && data.length <= 10 * 1048576 + 50) return displayFiles(data)
+  if (kind === 5 && data.length <= 10 * 1048576 + 250) return displayFiles(data)
   if (kind === 1) {
     note.value = new TextDecoder('utf-8', { fatal: true }).decode(data)
     $('#title').textContent = 'Your note'
@@ -106,11 +238,15 @@ async function display(kind, data) {
   }
   const type = { 2: 'image/jpeg', 3: 'image/png', 4: 'image/webp' }[kind]
   if (!type) throw Error()
-  const url = URL.createObjectURL(new Blob([data], { type }))
+  const blob = new Blob([data], { type })
+  const url = URL.createObjectURL(blob)
   $('img').src = url
   try { await $('img').decode() } catch (error) { URL.revokeObjectURL(url); throw error }
-  $('a').href = url
-  $('a').download = 'QuickDrop.' + type.split('/')[1].replace('jpeg', 'jpg')
+  if (exited) { URL.revokeObjectURL(url); return }
+  const link = $('#photo a')
+  link.href = url
+  link.download = 'QuickDrop.' + type.split('/')[1].replace('jpeg', 'jpg')
+  addFileShare(link, blob)
   $('#title').textContent = 'Your photo'
   $('#photo').hidden = false
   message.textContent = 'You can also press and hold the photo to save it.'
@@ -123,7 +259,7 @@ async function openTransfer(target, code) {
   $('#code').value = ''
   $('#title').textContent = 'Opening…'
   message.textContent = ''
-  let phone, clear, credential
+  let phone, clear, credential, receipt
   try {
     if (!await ready(target)) {
       $('#title').textContent = 'Connection not ready'
@@ -155,11 +291,16 @@ async function openTransfer(target, code) {
     if (!res.ok) throw Error()
     const packet = new Uint8Array(await res.arrayBuffer())
     clear = nacl.box.open(packet.subarray(24), packet.subarray(0, 24), sender, phone.secretKey)
-    if (!clear || (target.v2 && clear.length < 34)) throw Error()
-    await display(target.v2 ? clear[0] - 0x10 : clear[0], clear.subarray(target.v2 ? 33 : 1))
+    if (!clear || exited) throw Error()
+    if (target.v2 && clear[0] === 0x16) {
+      receipt = await receiveParts(target, clear.subarray(1), sender, phone)
+    } else {
+      if (target.v2 && clear.length < 34) throw Error()
+      await display(target.v2 ? clear[0] - 0x10 : clear[0], clear.subarray(target.v2 ? 33 : 1))
+    }
     // Never resend a claim. Confirm only after authentication and decoding.
     if (target.v2) {
-      const ack = await request(target.base + '/receipt', clear.subarray(1, 33), 8000).catch(() => null)
+      const ack = await request(target.base + '/receipt', receipt || clear.subarray(1, 33), 8000).catch(() => null)
       if (ack?.status !== 204) message.textContent = 'Received, but the sender could not be notified.'
     }
   } catch {
@@ -170,6 +311,8 @@ async function openTransfer(target, code) {
   } finally {
     phone?.secretKey.fill(0)
     credential?.fill(0)
+    receipt?.fill(0)
+    if ($('progress')) $('progress').hidden = true
     clear?.fill(0)
     delete form.dataset.busy
   }
@@ -177,72 +320,133 @@ async function openTransfer(target, code) {
 
 function prepareUpload(target) {
   const text = $('#phone-note'), picker = $('#phone-files'), send = $('#send'), remove = $('#remove-files')
-  const types = new Map(Object.entries({ jpg:1, jpeg:1, png:1, webp:1, pdf:5, txt:6, csv:7, md:8, docx:9, xlsx:10, pptx:11 }))
+  const folder = $('#phone-folder'), chooseFolder = $('#choose-folder')
+  const types = new Map([['jpg', 1]])
+  extensions.forEach((ext, id) => { if (ext) types.set(ext, id <= 4 ? 1 : id) })
+  picker.accept = Array.from(types.keys(), ext => '.' + ext).join(',')
   const kind = f => types.get(f.name.match(/\.([^.]+)$/)?.[1].toLowerCase())
+  const isFolder = () => !!folder?.files.length
+  const selection = () => Array.from(isFolder() ? folder.files : picker.files)
+  function clearSelection() {
+    picker.value = ''
+    if (folder) folder.value = ''
+  }
+  if (folder && 'webkitdirectory' in folder) {
+    $('#folder-choice').hidden = false
+    chooseFolder.onclick = () => folder.click()
+    folder.onchange = () => { if (isFolder()) picker.value = ''; validate() }
+  }
   $('#title').textContent = 'Send to computer'
   $('#upload').hidden = false
   function validate() {
-    const files = Array.from(picker.files)
+    const files = selection()
     const size = files.reduce((n, f) => n + f.size, 0)
-    const invalid = files.length > 10 || size > 10 * 1048576 || files.some(f => !f.size || !kind(f))
+    // Stored ZIP: two headers per entry, two UTF-8 paths and an end record.
+    const overhead = isFolder() && files.length <= 50
+      ? files.reduce((n, file) => n + 92 + 2 * new TextEncoder().encode(file.webkitRelativePath).length, 22) : 0
+    const tooLarge = !isFolder() && files.find(file => file.size > fileLimit(kind(file)) * 1e6)
+    const invalid = files.length > 50 || size + overhead > 1e9 || !!tooLarge || files.some(f => !f.size || !(isFolder() ? f.webkitRelativePath : kind(f)))
     remove.hidden = !files.length
     text.disabled = !!files.length
     picker.disabled = !!text.value.trim() || !target.token
     send.disabled = !target.token || invalid || (!files.length && !text.value.trim())
-    $('#phone-summary').textContent = files.length ? `${files.length} selected · ${Math.ceil(size / 1024)} KiB` : 'JPG, PNG, WebP, PDF, TXT, CSV, MD, DOCX, XLSX, PPTX'
-    message.textContent = invalid ? 'Choose 1–10 supported, non-empty files up to 10 MiB total. For HEIC, first export to JPEG.' : ''
+    if (chooseFolder) chooseFolder.disabled = picker.disabled
+    $('#phone-summary').textContent = files.length
+      ? `${files.length} selected · ${Math.ceil(size / 1024)} KiB` + (isFolder() && !invalid ? '\n' + files.map(f => f.webkitRelativePath).join('\n') : '')
+      : Array.from(types.keys()).join(', ').toUpperCase()
+    message.textContent = tooLarge ? `This file type has a ${fileLimit(kind(tooLarge))} MB limit.` : invalid ? 'Choose 1–50 supported, non-empty files up to 1 GB total, including ZIP overhead.' : ''
   }
-  picker.onchange = text.oninput = validate
-  remove.onclick = () => { picker.value = ''; validate() }
-  window.addEventListener('pagehide', () => { target.token = ''; send.disabled = true }, { once:true })
+  picker.onchange = () => { if (folder && picker.files.length) folder.value = ''; validate() }
+  text.oninput = validate
+  remove.onclick = () => { clearSelection(); validate() }
+  validate()
+  window.addEventListener('pagehide', () => {
+    target.token = ''; send.disabled = true
+    clearSelection()
+    $('#phone-summary').textContent = ''
+  }, { once:true })
   send.onclick = async () => {
     validate()
     if (send.disabled || !target.token) return
     send.disabled = text.disabled = picker.disabled = remove.disabled = true
-    const files = Array.from(picker.files)
+    if (chooseFolder) chooseFolder.disabled = true
+    const files = selection()
     message.textContent = 'Encrypting…'
     let phone, clear
     try {
-      const parts = [new Uint8Array([0x21]), target.token, new Uint8Array([files.length ? 2 : 1])]
-      if (!files.length) parts.push(text.value)
-      for (const file of files) {
-        const header = new Uint8Array(5)
-        header[0] = kind(file)
-        new DataView(header.buffer).setUint32(1, file.size)
-        parts.push(header, file)
-      }
-      clear = new Uint8Array(await new Blob(parts).arrayBuffer())
-      if (!target.token) return
       const desktop = Uint8Array.from(atob(target.key.replace(/-/g, '+').replace(/_/g, '/') + '='), c => c.charCodeAt(0))
       phone = nacl.box.keyPair()
-      const nonce = nacl.randomBytes(nacl.box.nonceLength)
-      const cipher = nacl.box(clear, nonce, desktop, phone.secretKey)
-      clear.fill(0)
+      async function postPart(type, parts) {
+        clear = new Uint8Array(await new Blob([new Uint8Array([0x21]), target.token, new Uint8Array([type]), ...parts]).arrayBuffer())
+        if (!target.token || exited) throw Error()
+        const nonce = nacl.randomBytes(24)
+        const cipher = nacl.box(clear, nonce, desktop, phone.secretKey)
+        clear.fill(0)
+        const res = await request(target.base + '/upload', new Blob([phone.publicKey, nonce, cipher]), 90000)
+        if (res.status === 422) return false
+        if (!res.ok || res.headers.get('content-length') !== '65') throw Error()
+        const reply = new Uint8Array(await res.arrayBuffer())
+        if (reply.length !== 65) throw Error()
+        const proof = nacl.box.open(reply.subarray(24), reply.subarray(0, 24), desktop, phone.secretKey)
+        if (!proof || proof[0] !== 0x22 || !nacl.verify(proof.subarray(1), nonce)) throw Error()
+        return true
+      }
+      const items = files.map(file => isFolder()
+        ? {body: new Blob([file.webkitRelativePath, '\0', file]), kind: 32}
+        : {body: file, kind: kind(file)})
+      const total = items.reduce((n, item) => n + item.body.size, 0)
       message.textContent = 'Sending over Wi-Fi…'
-      const res = await request(target.base + '/upload', new Blob([phone.publicKey, nonce, cipher]), 90000)
-      if (res.status === 422) {
+      let accepted = true
+      // Keep existing desktops compatible for selections they already accept.
+      const legacyBatch = total <= 10 * 1048576 && items.length <= 10 && items.every(item => item.kind <= 11)
+      if ((total > chunkSize && !legacyBatch) || isFolder()) {
+        const started = performance.now()
+        let done = 0, last = started
+        transfer: for (const {body, kind} of items) {
+          for (let pos = 0; pos < body.size; pos += chunkSize) {
+            const header = new DataView(new ArrayBuffer(13))
+            header.setUint32(0, total)
+            header.setUint32(4, done)
+            header.setUint8(8, kind)
+            header.setUint32(9, body.size)
+            const slice = body.slice(pos, pos + chunkSize)
+            last = await pace(last)
+            accepted = await postPart(3, [header, slice])
+            if (!accepted) break transfer
+            done += slice.size
+            progress(done, total, started)
+          }
+        }
+      } else {
+        const parts = []
+        for (const {body, kind} of items) {
+          const header = new DataView(new ArrayBuffer(5))
+          header.setUint8(0, kind)
+          header.setUint32(1, body.size)
+          parts.push(header, body)
+        }
+        accepted = await postPart(files.length ? 2 : 1, files.length ? parts : [text.value])
+      }
+      if (!accepted) {
         remove.disabled = false
-        picker.value = ''
+        clearSelection()
         validate()
-        message.textContent = 'Nothing sent. Check the file formats and try another selection.'
+        message.textContent = 'Nothing sent. Check file formats, folder names and ZIP size, and make sure the desktop app is up to date.'
         return
       }
-      if (!res.ok || res.headers.get('content-length') !== '65') throw Error()
-      const reply = new Uint8Array(await res.arrayBuffer())
-      if (reply.length !== 65) throw Error()
-      const proof = nacl.box.open(reply.subarray(24), reply.subarray(0, 24), desktop, phone.secretKey)
-      if (!proof || proof[0] !== 0x22 || !nacl.verify(proof.subarray(1), nonce)) throw Error()
-      target.token = text.value = picker.value = ''
+      target.token = text.value = ''
+      clearSelection()
       $('#phone-summary').textContent = ''
       $('#upload').hidden = true
       $('#title').textContent = 'Received by computer'
-      message.textContent = 'Review it on the computer within five minutes. Nothing was saved automatically.'
+      message.textContent = 'Review it on the computer within 15 minutes. Nothing was saved automatically.'
     } catch {
       target.token = ''
       text.disabled = false
       $('#title').textContent = 'Delivery not confirmed'
       message.textContent = 'Check the computer first. If needed, scan a new code on the same Wi-Fi and allow local network access.'
     } finally {
+      if ($('progress')) $('progress').hidden = true
       phone?.secretKey.fill(0)
       clear?.fill(0)
     }
@@ -250,12 +454,14 @@ function prepareUpload(target) {
 }
 
 window.addEventListener('pagehide', () => {
+  exited = true
   if ($('#upload')) $('#phone-note').value = $('#phone-files').value = ''
   clearFiles()
   note.value = $('#code').value = ''
   if ($('img').src) URL.revokeObjectURL($('img').src)
   $('img').removeAttribute('src')
-  $('a').removeAttribute('href')
+  $('#photo a').removeAttribute('href')
+  $('#photo .file-share')?.remove()
   $('section').hidden = $('#photo').hidden = true
 })
 // Build the outgoing URL only on tap. Never include the transfer URL or code.

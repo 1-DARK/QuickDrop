@@ -3,13 +3,13 @@
 //! sending the original if a container cannot be safely traversed.
 use super::Payload;
 
-const MAX_BYTES: usize = 10 * 1024 * 1024;
+const MAX_BYTES: usize = 50_000_000;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 impl Payload {
     pub(super) fn photo(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_BYTES {
-            return Err("Choose a photo up to 10 MiB.".into());
+            return Err("Choose a photo up to 50 MB.".into());
         }
         let (mime, clean) = if bytes.starts_with(PNG) {
             ("image/png", png(bytes))

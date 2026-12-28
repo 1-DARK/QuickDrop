@@ -136,8 +136,16 @@ ticket.onclose = () => {
   clearTicket()
   editor.focus()
 }
+function transferProgress(bar, [done, total, ms]) {
+  bar.hidden = false
+  bar.max = total
+  bar.value = done
+  const speed = done / Math.max(0.001, ms / 1000)
+  return `${Math.floor(100 * done / total)}% · ${(speed / 1e6).toFixed(2)} MB/s · ${speed ? Math.ceil((total - done) / speed) + 's remaining' : 'Starting…'}`
+}
 async function refresh() {
-  const [state, seconds, attempts] = await invoke('status')
+  const [state, seconds, attempts, progress] = await invoke('status')
+  $('#send-progress').hidden = !progress
   if (state === 'waiting') {
     const tries = attempts === 1 ? '1 try left' : `${attempts} tries left`
     $('#timer').textContent = `Single use · ${tries} · Expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -146,8 +154,8 @@ async function refresh() {
   $('#ticket section').hidden = true
   clearTicket()
   if (state === 'claimed') {
-    $('#ticket h2').textContent = 'Transfer claimed'
-    $('#timer').textContent = 'Waiting for the receiving browser to confirm delivery…'
+    $('#ticket h2').textContent = progress ? 'Sending files' : 'Transfer claimed'
+    $('#timer').textContent = progress ? transferProgress($('#send-progress'), progress) : 'Waiting for the receiving browser to confirm delivery…'
     return
   }
   clearInterval(poll)
@@ -264,7 +272,8 @@ function showTicket({url, code, qr}, title, kind) {
     $('#ticket strong').textContent = code
     $('#ticket section').hidden = false
     $('#ticket h2').textContent = title
-    $('#timer').textContent = 'Single use · Expires in 5:00'
+    $('#send-progress').hidden = true
+    $('#timer').textContent = 'Single use · Expires in 15:00'
     ticket.showModal()
     refresh()
     poll = setInterval(refresh, 1000)
@@ -274,7 +283,19 @@ const fileInput = $('#file')
 const preview = $('#preview')
 const sendPhoto = $('#send-photo')
 const selection = $('#selection')
-const types = new Map(Object.entries({ jpg:1, jpeg:1, png:1, webp:1, pdf:5, txt:6, csv:7, md:8, docx:9, xlsx:10, pptx:11 }))
+// Keep wire IDs in sync with src-tauri/src/files.rs and the browser receiver.
+const types = new Map(Object.entries({ jpg:1, jpeg:1, png:1, webp:1, pdf:5, txt:6, csv:7, md:8, docx:9, xlsx:10, pptx:11,
+  gif:12, heic:13, heif:14, zip:15, rar:16, apk:17, exe:18, mp4:19, mov:20, m4v:21, webm:22, mkv:23, avi:24,
+  mp3:25, wav:26, m4a:27, aac:28, flac:29, ogg:30, opus:31 }))
+fileInput.accept = Array.from(types.keys(), ext => '.' + ext).join(',')
+const folderInput = $('#folder')
+$('#choose-folder').hidden = !('webkitdirectory' in folderInput)
+$('#choose-folder').onclick = () => { if (!$('#choose').disabled) folderInput.click() }
+folderInput.onchange = () => {
+  const files = Array.from(folderInput.files)
+  folderInput.value = ''
+  chooseFiles(files, files.map(file => file.webkitRelativePath))
+}
 let selected = []
 function photoError(message) {
   $('#error p').textContent = String(message)
@@ -291,36 +312,72 @@ window.addEventListener('dragover', e => {
   document.body.classList.toggle('dropping', allowed)
 })
 window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping') })
+async function dropFolder(root) {
+  const files = [], paths = []
+  async function visit(entry, path) {
+    if (path.length > 1024 || files.length >= 50) throw Error()
+    if (entry.isFile) {
+      files.push(await new Promise((resolve, reject) => entry.file(resolve, reject)))
+      paths.push(path)
+      return
+    }
+    const reader = entry.createReader()
+    while (true) {
+      const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject))
+      if (!batch.length) break
+      for (const child of batch) await visit(child, path + '/' + child.name)
+    }
+  }
+  try {
+    await visit(root, root.name)
+    if (!files.length) throw Error()
+    chooseFiles(files, paths)
+  } catch {
+    if (!$('dialog[open]')) photoError('Choose a readable folder with 1–50 files.')
+  }
+}
 window.addEventListener('drop', e => {
   document.body.classList.remove('dropping')
   if (!fileDrag(e)) return
   e.preventDefault()
-  if (Array.from(e.dataTransfer.items).some(i => i.webkitGetAsEntry?.()?.isDirectory)) {
-    if (!$('dialog[open]')) photoError('Drop individual files, not folders.')
-    return
+  if (installing || $('#choose').disabled || $('dialog[open]')) return
+  const entries = Array.from(e.dataTransfer.items, item => item.webkitGetAsEntry?.())
+  const folder = entries.find(entry => entry?.isDirectory)
+  if (folder) {
+    if (entries.length !== 1) return photoError('Drop one folder at a time, without other files.')
+    return dropFolder(folder)
   }
   chooseFiles(Array.from(e.dataTransfer.files))
 })
-async function chooseFiles(files) {
+async function chooseFiles(files, paths = null) {
   fileInput.value = ''
   if (!files.length || installing || $('#choose').disabled || $('dialog[open]')) return
   if (offline) return photoError('Offline QR is for text only. Select Myself or Someone to share files.')
   const total = files.reduce((n, f) => n + f.size, 0)
-  if (files.length > 10 || files.some(f => !f.size) || total > 10 * 1048576) return photoError('Choose 1–10 non-empty files, up to 10 MiB in total.')
-  const items = files.map(file => ({ file, kind: types.get(file.name.match(/\.([^.]+)$/)?.[1].toLowerCase()) }))
-  if (items.some(i => !i.kind)) return photoError('Supported: JPEG, PNG, WebP, PDF, TXT, CSV, Markdown, DOCX, XLSX and PPTX.')
+  const overhead = paths && files.length <= 50 ? paths.reduce((n, path) => n + 92 + 2 * new TextEncoder().encode(path).length, 22) : 0
+  if (files.length > 50 || files.some(f => !f.size) || total + overhead > (recipient ? 1e8 : 1e9)) return photoError(`Choose 1–50 non-empty files up to ${recipient ? '100 MB online' : '1 GB on Wi-Fi'}, including ZIP overhead.`)
+  const items = files.map((file, index) => paths
+    ? { file: new Blob([paths[index], '\0', file]), name: paths[index], kind: 32 }
+    : { file, name: file.name, kind: types.get(file.name.match(/\.([^.]+)$/)?.[1].toLowerCase()) })
+  if (items.some(i => !i.kind)) return photoError('Supported: ' + Array.from(types.keys()).join(', ').toUpperCase())
+  for (const {file, kind, name} of items) {
+    const mb = fileLimit(kind)
+    if (file.size > mb * 1e6) return photoError(`${name} exceeds the ${mb} MB limit for this type.`)
+  }
   selected = items
   const photos = items.filter(i => i.kind === 1).length
   $('#filename').textContent = `${files.length} ${files.length === 1 ? 'file' : 'files'} · ${Math.ceil(total / 1024)} KiB`
-  $('#privacy').textContent = [photos ? 'Photo metadata is removed.' : '', photos < files.length ? 'Documents are sent unchanged and can contain private metadata.' : '', 'Original filenames stay here.'].filter(Boolean).join(' ')
+  $('#privacy').textContent = paths
+    ? 'This ZIP includes relative folder and file names, original contents and metadata. Check the list for private files. Empty directories are omitted.'
+    : [photos ? 'JPEG, PNG and WebP metadata is removed.' : '', photos < files.length ? 'Other files are sent unchanged, including metadata.' : '', 'Original filenames stay here.'].filter(Boolean).join(' ')
   sendPhoto.disabled = true
   preview.showModal()
   try {
-    await Promise.all(items.map(async ({file, kind}) => {
+    await Promise.all(items.map(async ({file, kind, name}) => {
       const row = document.createElement('div')
-      row.textContent = file.name
+      row.textContent = name
       selection.append(row)
-      if (kind === 1) {
+      if (kind === 1 && total <= 10 * 1048576) {
         const img = new Image()
         row.prepend(img)
         img.src = URL.createObjectURL(file)
@@ -336,11 +393,41 @@ async function chooseFiles(files) {
   }
 }
 preview.onclose = () => {
+  $('#prepare-progress').hidden = true
+  $('#photo-route').textContent = recipient ? 'This transfer uses the internet.' : 'Use trusted Wi-Fi.'
   for (const img of selection.querySelectorAll('img')) URL.revokeObjectURL(img.src)
   selection.replaceChildren()
   selected = []
   fileInput.value = ''
   $('#filename').textContent = ''
+}
+function fileLimit(kind) {
+  if (kind === 1 || (kind >= 12 && kind <= 14)) return 50
+  if (kind >= 6 && kind <= 8) return 25
+  if (kind >= 15 && kind <= 18) return 500
+  if ((kind >= 19 && kind <= 24) || kind === 32) return 1000
+  return 100
+}
+async function stageFiles(items, total, options) {
+  const chunk = 2 * 1048576, started = performance.now()
+  let offset = 0
+  for (const {file, kind} of items) {
+    for (let pos = 0; pos < file.size; pos += chunk) {
+      const header = new DataView(new ArrayBuffer(13))
+      header.setUint32(0, total)
+      header.setUint32(4, offset)
+      header.setUint8(8, kind)
+      header.setUint32(9, file.size)
+      const bytes = await new Blob([header, file.slice(pos, pos + chunk)]).arrayBuffer()
+      try {
+        if (!preview.open || items !== selected) return
+        await invoke('stage_files', bytes, options)
+      } finally { new Uint8Array(bytes).fill(0) }
+      if (!preview.open || items !== selected) return
+      offset += Math.min(chunk, file.size - pos)
+      $('#photo-route').textContent = 'Preparing · ' + transferProgress($('#prepare-progress'), [offset, total, performance.now() - started])
+    }
+  }
 }
 sendPhoto.onclick = async () => {
   const items = selected
@@ -348,21 +435,31 @@ sendPhoto.onclick = async () => {
   sendPhoto.disabled = true
   let bytes
   try {
-    const parts = []
-    for (const { file, kind } of items) {
-      const header = new Uint8Array(5)
-      header[0] = kind
-      new DataView(header.buffer).setUint32(1, file.size)
-      parts.push(header, file)
+    const total = items.reduce((n, item) => n + item.file.size, 0)
+    const options = { headers: { 'x-quickdrop-recipient': recipient ? 'other' : 'self' } }
+    if (total > 2 * 1048576 || items[0].kind === 32) {
+      await stageFiles(items, total, options)
+      bytes = new ArrayBuffer(0)
+    } else {
+      const parts = []
+      for (const { file, kind } of items) {
+        const header = new Uint8Array(5)
+        header[0] = kind
+        new DataView(header.buffer).setUint32(1, file.size)
+        parts.push(header, file)
+      }
+      bytes = await new Blob(parts).arrayBuffer()
     }
-    bytes = await new Blob(parts).arrayBuffer()
-    if (!preview.open || items !== selected) return
+    if (!preview.open || items !== selected) return invoke('cancel')
     if (recipient && !await confirmInternet()) {
+      await invoke('cancel')
+      $('#prepare-progress').hidden = true
+      $('#photo-route').textContent = 'This transfer uses the internet.'
       sendPhoto.disabled = false
       return
     }
     sharing = recipient
-    const result = await invoke('share_files', bytes, { headers: { 'x-quickdrop-recipient': recipient ? 'other' : 'self' } })
+    const result = await invoke('share_files', bytes, options)
     if (!preview.open || (recipient && !internet.open)) {
       sendPhoto.disabled = false
       return invoke('cancel')
@@ -371,6 +468,7 @@ sendPhoto.onclick = async () => {
     preview.close()
     showTicket(result, `Scan for ${kind}`, kind)
   } catch (error) {
+    await invoke('cancel')
     if (sharing && !internet.open) {
       sendPhoto.disabled = false
       sharing = false

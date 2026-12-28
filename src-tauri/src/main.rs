@@ -23,13 +23,15 @@ mod files;
 mod inbox;
 mod network;
 mod photo;
+mod stream;
 mod tunnel;
-const TTL: Duration = Duration::from_secs(300);
+const TTL: Duration = Duration::from_secs(900);
 type Shared = Arc<Mutex<Transfer>>;
 #[derive(Default)]
 struct Current(
     Mutex<Option<Shared>>,
     Mutex<Vec<std::sync::Weak<Mutex<Transfer>>>>,
+    Arc<Mutex<Option<stream::Stage>>>,
 );
 
 #[derive(Debug, PartialEq, ZeroizeOnDrop)]
@@ -42,6 +44,9 @@ struct Transfer {
     sender: Option<channel::Sender>,
     receipt: Option<Zeroizing<[u8; channel::RECEIPT_LEN]>>,
     payload: Option<Payload>,
+    large: Option<stream::Batch>,
+    upload: Option<stream::Stage>,
+    download: Option<stream::Download>,
     code: String,
     token: Option<String>,
     end: Instant,
@@ -66,6 +71,9 @@ impl Transfer {
         self.clear_access();
         self.receipt = None;
         self.payload = None;
+        self.large = None;
+        self.upload = None;
+        self.download = None;
         if let Some(tx) = self.stop.take() {
             let _ = tx.send(());
         }
@@ -100,7 +108,7 @@ impl Transfer {
         let note = self.payload.take().unwrap();
         self.clear_access();
         self.status = "claimed";
-        self.end = Instant::now() + Duration::from_secs(90);
+        self.end = Instant::now() + TTL;
         Ok(note)
     }
 }
@@ -140,6 +148,16 @@ fn encrypted_claim(shared: &Shared, packet: &[u8]) -> Result<Vec<u8>, (StatusCod
         .map_err(|status| (status, transfer.attempts.to_string().into_bytes()))?;
     let receipt = Zeroizing::new(rand::random::<[u8; channel::RECEIPT_LEN]>());
     transfer.receipt = Some(receipt.clone());
+    if let Some(batch) = &transfer.large {
+        let reply = channel::seal(&channel, &batch.manifest())
+            .ok_or((StatusCode::INTERNAL_SERVER_ERROR, vec![]))?;
+        transfer.download = Some(stream::Download {
+            key: channel,
+            offset: 0,
+            started: Instant::now(),
+        });
+        return Ok(reply);
+    }
     drop(transfer);
     channel::reply(&channel, payload, &receipt).ok_or((StatusCode::INTERNAL_SERVER_ERROR, vec![]))
 }
@@ -214,6 +232,16 @@ async fn start_session(
     ip: Ipv4Addr,
     recipient: bool,
 ) -> Result<Ticket, String> {
+    start_with_batch(current, payload, ip, recipient, None).await
+}
+
+async fn start_with_batch(
+    current: &Current,
+    payload: Option<Payload>,
+    ip: Ipv4Addr,
+    recipient: bool,
+    large: Option<stream::Batch>,
+) -> Result<Ticket, String> {
     let incoming = payload.is_none();
     if incoming && recipient {
         return Err("Receive is Wi-Fi only.".into());
@@ -259,6 +287,9 @@ async fn start_session(
     let shared = Arc::new(Mutex::new(Transfer {
         sender: Some(sender),
         receipt: None,
+        large,
+        upload: None,
+        download: None,
         payload,
         code: code.clone(),
         token,
@@ -276,6 +307,7 @@ async fn start_session(
     } else {
         Router::new()
             .route(&format!("{path}/claim"), post(receive))
+            .route(&format!("{path}/part"), post(stream::part))
             .route(&format!("{path}/receipt"), post(acknowledge))
             .route(
                 &format!("{path}/ready"),
@@ -321,7 +353,7 @@ async fn start_session(
             let actions: &[&str] = if incoming {
                 &["upload"]
             } else {
-                &["claim", "receipt", "ready"]
+                &["claim", "part", "receipt", "ready"]
             };
             for action in actions {
                 app = app.route(
@@ -453,6 +485,52 @@ async fn share(
     let ticket = start(&state, note, interface(recipient)?, recipient).await?;
     deliver(&state, ticket, recipient).await
 }
+fn route(headers: &header::HeaderMap) -> Result<bool, String> {
+    match headers
+        .get("x-quickdrop-recipient")
+        .and_then(|v| v.to_str().ok())
+    {
+        Some("other") => Ok(true),
+        Some("self") => Ok(false),
+        _ => Err("Select a recipient before sharing.".into()),
+    }
+}
+
+#[tauri::command]
+async fn stage_files(
+    state: tauri::State<'_, Current>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Missing file data.".into());
+    };
+    let recipient = route(request.headers())?;
+    let mut slot = state.2.lock().unwrap();
+    let mut stage = if bytes.get(4..8) == Some(&[0; 4]) {
+        let stage = stream::Stage::new([0; 32], recipient);
+        let started = stage.started;
+        let pending = Arc::downgrade(&state.2);
+        tokio::spawn(async move {
+            tokio::time::sleep(TTL).await;
+            if let Some(pending) = pending.upgrade() {
+                let mut slot = pending.lock().unwrap();
+                if slot.as_ref().is_some_and(|s| s.started == started) {
+                    *slot = None;
+                }
+            }
+        });
+        stage
+    } else {
+        slot.take().ok_or("Transfer cancelled.")?
+    };
+    if stage.remote != recipient {
+        return Err("Recipient changed.".into());
+    }
+    stage.push(bytes)?;
+    *slot = Some(stage);
+    Ok(())
+}
+
 #[tauri::command]
 async fn share_files(
     state: tauri::State<'_, Current>,
@@ -461,27 +539,45 @@ async fn share_files(
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("Choose files first.".into());
     };
-    let recipient = match request
-        .headers()
-        .get("x-quickdrop-recipient")
-        .and_then(|h| h.to_str().ok())
-    {
-        Some("other") => true,
-        Some("self") => false,
-        _ => return Err("Select a recipient before sharing.".into()),
-    };
+    let recipient = route(request.headers())?;
+    if bytes.is_empty() {
+        let stage = state
+            .2
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or("Transfer cancelled.")?;
+        if stage.remote != recipient {
+            return Err("Recipient changed.".into());
+        }
+        let batch = stage.finish()?;
+        let marker = Payload {
+            mime: files::BATCH,
+            bytes: Vec::new(),
+        };
+        let ticket = start_with_batch(
+            &state,
+            Some(marker),
+            interface(recipient)?,
+            recipient,
+            Some(batch),
+        )
+        .await?;
+        return deliver(&state, ticket, recipient).await;
+    }
     let payload = files::prepare(bytes)?;
     let ticket = start_payload(&state, payload, interface(recipient)?, recipient).await?;
     deliver(&state, ticket, recipient).await
 }
 #[tauri::command]
 fn cancel(state: tauri::State<Current>) {
+    state.2.lock().unwrap().take();
     if let Some(t) = state.0.lock().unwrap().take() {
         t.lock().unwrap().finish("cancelled")
     }
 }
 #[tauri::command]
-fn status(state: tauri::State<Current>) -> (&'static str, u64, u8) {
+fn status(state: tauri::State<Current>) -> (&'static str, u64, u8, Option<[usize; 3]>) {
     let guard = state.0.lock().unwrap();
     if let Some(t) = guard.as_ref() {
         let mut t = t.lock().unwrap();
@@ -490,9 +586,17 @@ fn status(state: tauri::State<Current>) -> (&'static str, u64, u8) {
             t.status,
             t.end.saturating_duration_since(Instant::now()).as_secs(),
             t.attempts,
+            t.upload
+                .as_ref()
+                .map(|s| [s.offset, s.total, s.started.elapsed().as_millis() as usize])
+                .or_else(|| {
+                    t.download.as_ref().zip(t.large.as_ref()).map(|(d, b)| {
+                        [d.offset, b.size(), d.started.elapsed().as_millis() as usize]
+                    })
+                }),
         )
     } else {
-        ("cancelled", 0, 0)
+        ("cancelled", 0, 0, None)
     }
 }
 #[cfg(target_os = "macos")]
@@ -540,6 +644,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             share,
             share_files,
+            stage_files,
             inbox::receive_phone,
             inbox::review_phone,
             inbox::save_phone,
@@ -586,7 +691,7 @@ mod tests {
         assert_eq!(p.mime, "image/png");
         assert_eq!(p.bytes, png);
         assert!(Payload::photo(b"<svg/>").is_err());
-        assert!(Payload::photo(&vec![0; 10 * 1024 * 1024 + 1]).is_err());
+        assert!(Payload::photo(&vec![0; 50_000_001]).is_err());
     }
     #[test]
     fn offline_limits() {

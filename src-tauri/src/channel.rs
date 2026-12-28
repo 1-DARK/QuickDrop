@@ -59,14 +59,14 @@ impl Sender {
     }
 }
 
-fn open(channel: &Key, packet: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+pub(super) fn open(channel: &Key, packet: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     let (nonce, ciphertext) = packet.split_first_chunk::<CRYPTO_BOX_NONCEBYTES>()?;
     let mut clear = Zeroizing::new(vec![0; ciphertext.len().checked_sub(CRYPTO_BOX_MACBYTES)?]);
     crypto_box_open_easy_afternm(&mut clear, ciphertext, nonce, channel).ok()?;
     Some(clear)
 }
 
-fn seal(channel: &Key, clear: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn seal(channel: &Key, clear: &[u8]) -> Option<Vec<u8>> {
     let nonce: Nonce = rand::random();
     let mut packet = vec![0; nonce.len() + CRYPTO_BOX_MACBYTES + clear.len()];
     packet[..nonce.len()].copy_from_slice(&nonce);

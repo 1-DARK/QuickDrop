@@ -114,6 +114,61 @@ fn rejects_wrong_keys_invalid_batches_cancellation_and_timeout() {
 }
 
 #[test]
+fn partial_upload_is_private_and_discarded_on_cancel_or_expiry() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let current = Current::default();
+        for cancel in [true, false] {
+            let (state, ticket, token) = listener(&current).await;
+            let frame = [0, 0, 0, 2, 0, 0, 0, 0, 6, 0, 0, 0, 1, b'x'];
+            let part = message(&token, 3, &frame);
+            let (phone, packet) = channel::test_request(&ticket.public_key, &part);
+            let proof = accept(&state, &packet).unwrap();
+            assert_eq!(
+                &channel::test_open(&phone, &proof).unwrap()[1..],
+                &packet[32..56]
+            );
+            let other = channel::test_request(&ticket.public_key, &part).1;
+            assert_eq!(accept(&state, &other), Err(StatusCode::CONFLICT));
+            let mut t = state.lock().unwrap();
+            assert_eq!(t.upload.as_ref().unwrap().offset, 1);
+            assert!(pending(&mut t).is_err());
+            if cancel {
+                t.finish("cancelled");
+            } else {
+                t.end = Instant::now();
+                t.expire();
+            }
+            assert!(t.upload.is_none() && t.large.is_none() && t.sender.is_none());
+            drop(t);
+            assert_eq!(accept(&state, &packet), Err(StatusCode::GONE));
+        }
+    });
+}
+
+#[test]
+fn phone_folder_is_saved_as_one_archive_and_never_extracted() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let root = tempfile::tempdir().unwrap();
+        let current = Current::default();
+        let (state, ticket, token) = listener(&current).await;
+        let record = b"project/sub/file.txt\0hello";
+        let size = (record.len() as u32).to_be_bytes();
+        let batch = [&size[..], &[0; 4], &[32], &size, record].concat();
+        let packet = channel::test_request(&ticket.public_key, &message(&token, 3, &batch)).1;
+        accept(&state, &packet).unwrap();
+        let mut t = state.lock().unwrap();
+        let folder = save_pending(root.path(), &mut t).unwrap();
+        assert_eq!(folder.read_dir().unwrap().count(), 1);
+        let archive = fs::File::open(folder.join("QuickDrop-1.zip")).unwrap();
+        let mut zip = zip::ZipArchive::new(archive).unwrap();
+        assert_eq!(
+            zip.by_index(0).unwrap().name().unwrap(),
+            "project/sub/file.txt"
+        );
+    });
+}
+
+#[test]
 fn sanitized_files_require_explicit_save_and_never_overwrite() {
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let root = tempfile::tempdir().unwrap();

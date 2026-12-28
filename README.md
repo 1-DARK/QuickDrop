@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  Move notes, photos and documents between your computer and phone with a scan.<br>
+  Move notes, photos, videos and folders between your computer and phone with a scan.<br>
   No account or phone app required. Share both ways over Wi-Fi, or send an internet link from your desktop.
 </p>
 
@@ -18,7 +18,14 @@
   <a href="#install">Install</a> · <a href="#first-transfer">Send to phone</a> · <a href="#receive-from-phone-v017">Receive from phone</a> · <a href="#file-types-and-privacy">File limits</a> · <a href="#privacy">Privacy</a> · <a href="#development">Development</a>
 </p>
 
-**New in [v0.1.8](https://github.com/1-DARK/QuickDrop/releases/tag/v0.1.8):** Preview a received note on your phone, then tap **WhatsApp**, **Email** or **X** to open a draft. The selected service receives the text when you tap, even if you never send the draft. For long notes, use **Copy text** and paste into the app. Offline QR codes open directly in your scanner, not the phone receiver.
+## What’s new in [v0.1.9](https://github.com/1-DARK/QuickDrop/releases/tag/v0.1.9)
+
+- Send **up to 50 files** in one transfer: **1 GB on Wi-Fi** or **100 MB over the internet**. One-time links expire in **15 minutes**.
+- Transfer videos, audio, GIFs, HEIC photos, archives, APKs, EXEs and [folders as ZIP files](#file-types-and-privacy).
+- Track large transfers with a progress bar, speed and estimated time remaining.
+- Share received files from your phone using **WhatsApp**, **Email** or **X** through the phone’s share menu. Available apps depend on the file type and size.
+
+## Choose a transfer mode
 
 | What you want to do | Choose on your computer | Connection |
 | :--- | :--- | :--- |
@@ -36,7 +43,7 @@ For Wi-Fi transfers, the phone needs internet on its first visit to load the [br
 | macOS · Apple Silicon | [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg) | Quit any running copy, open the disk image, and drag **QuickDrop** into **Applications**. |
 | Windows · x64 | [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe) | Run the installer for your user account, then open **QuickDrop** from Start. Requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 
-**Community builds, including v0.1.8:** The Mac app is ad-hoc signed, not Apple notarized. The Windows installer has no publisher signature. Gatekeeper or SmartScreen may warn or block installation. In-app updates on both platforms still require a valid QuickDrop signature. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
+**Community builds, including v0.1.9:** The Mac app is ad-hoc signed, not Apple notarized. The Windows installer has no publisher signature. Gatekeeper or SmartScreen may warn or block installation. In-app updates on both platforms still require a valid QuickDrop signature. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
 
 ### Updates
 
@@ -51,16 +58,16 @@ If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the download
 **Sending a longer note or files to your phone?** Use Wi-Fi:
 
 1. Connect your computer and phone to the **same trusted Wi-Fi** network.
-2. Select **Myself**, paste a note, and click **Save & share**. Or click **Files** or drop files onto the editor, review the list, then choose **Share over Wi-Fi**. Files never replace your note.
+2. Select **Myself**, paste a note, and click **Save & share**. For files, click **Files** or **Folder**, or drag your selection onto the editor. Review the list and choose **Share over Wi-Fi**. Files never replace your note.
 3. Keep QuickDrop open and scan the QR. Use a browser that supports local network access, such as current Chrome on Android, and allow it for `https://1-dark.github.io` when prompted. With direct HTTPS, you can also open the displayed URL and enter the six-digit code.
-4. Copy the text or download each file before leaving the page. The entire batch is single-use. Delivery confirms the browser decoded the batch, not that every item was saved.
+4. Copy, download or share what you received before leaving the page. The entire batch is single-use. Delivery confirms the browser decoded the batch, not that every item was saved.
 
 | | Offline QR | Wi-Fi |
 | :--- | :--- | :--- |
 | **What’s in the QR?** | The text itself | A one-time local link |
 | **Text** | Up to 512 UTF-8 bytes | Up to 16,000 UTF-16 code units in the editor |
-| **Files** | Not supported | 1–10 non-empty files, up to 10 MiB combined |
-| **Access** | Anyone with a copy can scan it again | One successful claim within five minutes |
+| **Files** | Not supported | 1–50 non-empty files, up to 1 GB combined on Wi-Fi |
+| **Access** | Anyone with a copy can scan it again | One successful claim within 15 minutes |
 | **Phone needs** | A QR reader that displays text | A browser on the same network |
 
 > [!TIP]
@@ -68,27 +75,40 @@ If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the download
 
 ## Receive from phone (v0.1.7)
 
-1. Connect both devices to the same trusted Wi-Fi. Click **Receive from phone** in the desktop header. Keep the window open and the QR private. Anyone with a copy can send once within five minutes.
-2. Scan the code with your phone. Allow local network access if prompted. Type a note or select up to 10 files (10 MiB combined), then tap **Send to computer**. No app or account is required. Use JPEG rather than HEIC. The same [browser requirements](#certificate-free-wi-fi-v016) and optional direct HTTPS configuration apply as for sending to your phone.
-3. On your computer, review the transfer within five minutes of receipt:
+1. Connect both devices to the same trusted Wi-Fi. Click **Receive from phone** in the desktop header. Keep the window open and the QR private. Anyone with a copy can send once within 15 minutes.
+2. Scan the code with your phone. Allow local network access if prompted. Type a note or select up to 50 files (1 GB combined), then tap **Send to computer**. No app or account is required. The same [browser requirements](#certificate-free-wi-fi-v016) and optional direct HTTPS configuration apply as for sending to your phone.
+3. On your computer, review the transfer within 15 minutes of receipt:
    - **Notes:** Choose **Use as draft** or **Append to draft**. If the combined text is too long, use **Select text** and copy the part you want.
    - **Files:** Choose **Save to Downloads**. QuickDrop creates a new `QuickDrop-…` folder with numbered filenames. It never opens the files automatically.
    - **Discard:** Remove the pending transfer without changing your draft or saving files. Closing the window also stops receiving.
 
 > [!IMPORTANT]
-> **Received by computer** means the desktop confirmed receipt in memory, not that it saved anything. If the phone cannot confirm delivery, check the computer before sending again.
+> **Received by computer** means the desktop confirmed receipt, not that it saved a copy to Downloads. If the phone cannot confirm delivery, check the computer before sending again.
 
 ### File types and privacy
 
-Send **up to 10 non-empty files, 10 MiB total** (about 10.49 MB) per transfer in either direction. The limit applies to the entire selection, not each file. If one file fails validation, nothing in that batch is accepted.
+Send **up to 50 non-empty files**. The whole selection must fit within **1 GB on Wi-Fi** (either direction) or **100 MB over the internet**. The individual limits below also apply. MB and GB are decimal. If one file fails validation, the batch is rejected.
 
-| Type | Supported formats |
-| :--- | :--- |
-| Photos | JPEG, PNG, WebP |
-| Documents | PDF, DOCX, XLSX, PPTX |
-| UTF-8 text | TXT, CSV, Markdown (`.md`) |
+| Type | Supported formats | Per file |
+| :--- | :--- | ---: |
+| Images | JPEG, PNG, WebP, GIF, HEIC, HEIF | 50 MB |
+| Video | MP4, MOV, M4V, WebM, MKV, AVI | 1 GB |
+| Audio | MP3, WAV, M4A, AAC, FLAC, OGG, Opus | 100 MB |
+| Archives | ZIP, RAR | 500 MB |
+| Application files | APK, EXE | 500 MB |
+| Documents | PDF, DOCX, XLSX, PPTX | 100 MB |
+| UTF-8 text | TXT, CSV, Markdown (`.md`) | 25 MB |
+| Folder | Sent as a ZIP | 1 GB |
 
-QuickDrop uses generic filenames. On desktop-to-phone transfers, it strips supported photo metadata before sending. In the other direction, original photos travel encrypted to the desktop, which strips metadata before review and saving. **Documents are unchanged**, including author details, comments, formulas and embedded photos. File-type checks are not a malware scan.
+**Folders:** Choose **Folder** or drop one folder on the desktop. On supported mobile browsers, tap **Choose folder as ZIP**. QuickDrop packages up to 50 non-empty files into a single ZIP without compression. The folder limit includes archive overhead. Empty directories are omitted. The ZIP includes relative names, nested folders, original metadata and all selected file types, including files not supported individually. Review the list for sensitive files before sending. If your browser lacks a folder picker, create a ZIP first.
+
+**Share a note:** Tap **WhatsApp**, **Email** or **X** to open a draft. The service receives the text when you tap, even if you don’t send the draft. For long notes, use **Copy text** and paste into the app. Offline QR codes open in the scanner, not the receiver.
+
+**Share a file:** Each received file, including a folder ZIP, has **WhatsApp**, **Email** and **X** controls. Select the destination in your phone’s share menu to attach that file. Browsers cannot preselect or restrict apps, and some file types or sizes may be blocked. X supports compatible media rather than general file attachments. If direct sharing is unavailable, use **Download**. QuickDrop does not forward the transfer link or access code.
+
+**Large transfers:** Keep both devices awake and the phone page open. Larger files travel in authenticated chunks of up to 2 MiB. Progress shows estimated speed and time remaining. The desktop uses encrypted temporary files with in-memory keys, so leave enough disk space for staging and saving. Photos and UTF-8 files are processed individually in memory. The phone browser manages file blobs and may impose lower limits. If a transfer is interrupted, start a new share.
+
+**Privacy and safety:** Standalone files receive generic names. Only individual JPEG, PNG and WebP files have supported metadata removed by the desktop. Other files, including GIF, HEIC, audio, video and archive contents, retain their metadata. QuickDrop does not extract archives, run programs or scan for malware. Only open or install files from trusted sources. Browsers may block some downloads.
 
 ### Certificate-free Wi-Fi (v0.1.6)
 
@@ -106,13 +126,13 @@ The QR fragment contains a private IPv4 endpoint, sender public key and one-time
 
 1. Select **Someone**, then choose a note, clipboard text on Mac, or files. Confirm **Create internet link**.
 2. Send the complete link (including everything after `#`) or QR to the recipient. Choose **Show OTP** and give them the six digits separately, for example by voice.
-3. Keep QuickDrop open. The recipient enters the OTP in their browser. The link closes after one successful claim, two incorrect attempts across all devices, five minutes, or cancellation. Start a new share to try again.
+3. Keep QuickDrop open. The recipient enters the OTP in their browser. The link closes after one successful claim, two incorrect attempts across all devices, 15 minutes, or cancellation. Start a new share to try again.
 
 **Default relay mode:** Check the origin and path `https://1-dark.github.io/QuickDrop/receive/` before entering the OTP. v0.1.4 links have a `#v1.` fragment. Since v0.1.5, relay links use `#v2.`. The desktop and phone check tunnel readiness before use. Only readiness probes are retried, never an OTP submission. Anyone with both the link and OTP can claim the transfer.
 
 **Direct HTTPS mode (v0.1.5):** To serve the receiver and transfer directly without GitHub Pages or Cloudflare, add `"internetHost":"send.example.org","internetPort":8443` to the same `network.json` object. Use your own reachable DNS name and trusted `internet-chain.pem` and `internet-key.pem` as above. The port defaults to 8443. Route that external TCP port to the same port on your desktop’s private IPv4 interface using infrastructure you control. QuickDrop does not configure your firewall or router. This exposes your network address to the recipient and requires inbound connectivity. The link should point to your configured HTTPS host. Direct mode never falls back to a relay on connection failure. GitHub update checks are separate.
 
-**Delivery (v0.1.5):** The first valid claim consumes the share immediately. The encrypted response contains a random, single-use receipt. The receiver returns it only after authenticating and decoding the content. **Delivered** confirms browser receipt, not that a human read or saved the file. After 90 seconds without a valid receipt the sender sees **Delivery not confirmed**; check with the recipient before sharing again.
+**Delivery (v0.1.5):** The first valid claim consumes the share immediately. The encrypted response contains a random, single-use receipt. The receiver returns it only after authenticating and decoding the content. **Delivered** confirms browser receipt, not that a human read or saved the file. After 15 minutes without a valid receipt the sender sees **Delivery not confirmed**; check with the recipient before sharing again.
 
 ## Shortcuts
 
@@ -133,8 +153,8 @@ Choose **Light**, **Dark**, or **System** in the header. QuickDrop remembers you
 
 - **Relayed internet sharing (v0.1.4 and later):** End-to-end encryption between QuickDrop and the recipient’s browser protects the code and content from the [Cloudflare relay](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). The relay can still see connection metadata, traffic size and timing, and can interrupt a transfer. GitHub Pages serves the receiver independently. The fragment with the relay address and sender public key is not part of the HTTP request to GitHub. You must trust the receiver site, both devices and the channel used to send the link.
 - **Wi-Fi:** Keep the QR private. A scan authorizes one transfer in the displayed direction. The phone cannot browse the computer or retrieve files through an upload link. The desktop serves its own receiver when direct HTTPS is configured; otherwise, the phone uses the HTTPS viewer from GitHub Pages.
-- **One-time access:** Network links expire after five minutes or on cancellation. Two wrong codes across all devices close a code-protected transfer. A successful claim consumes the link even if delivery is interrupted.
-- **Photos:** QuickDrop removes embedded location, camera, timestamp and comment data without recompressing pixels or changing the original. It preserves display orientation. If metadata removal fails, sharing stops. Check for visible addresses or other private details.
+- **One-time access:** Network links expire after 15 minutes or on cancellation. Two wrong codes across all devices close a code-protected transfer. A successful claim consumes the link even if delivery is interrupted.
+- **Individual JPEG, PNG and WebP photos:** QuickDrop removes embedded location, camera, timestamp and comment data without recompressing pixels or changing the original. It preserves display orientation. If metadata removal fails, sharing stops. Check for visible addresses or other private details.
 - **Offline QR:** QuickDrop starts no server. The code never expires, so a screenshot remains readable after you close the window.
 - **Disruption:** v0.1.5 uses random paths, limits concurrent connections and the rate per peer and per transfer, and enforces timeouts. Relayed requests share the loopback peer limit. This reduces disruption but cannot prevent it: someone with the link can still use up both attempts.
 - **Memory:** QuickDrop writes no note files. It clears owned transfer buffers, codes, keys and receipts when no longer needed, and removes the phone preview on page exit. This is best-effort, not guaranteed erasure of JavaScript strings, OS buffers, swap, clipboard history or saved copies. Closing the Mac window preserves your draft; clear it or quit to discard it.
