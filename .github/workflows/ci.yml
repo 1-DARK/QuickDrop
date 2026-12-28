@@ -37,6 +37,7 @@ jobs:
       - name: Check JavaScript and packaging scripts
         run: |
           node --check ui/app.js
+          node --check ui/inbox.js
           node --check docs/receive/receiver.js
           node --check docs/receive/offline.js
           echo '3ec535c004aeeb225785d8e93fb33bf99f52e399bd7dfc01969b5629baea5131  docs/receive/nacl-fast.min.js' | shasum -a 256 -c -

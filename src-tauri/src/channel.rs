@@ -34,11 +34,28 @@ impl Sender {
 
     // Phone public key || nonce || authenticated box of 0x00 || code/token.
     pub fn open_claim(&self, packet: &[u8]) -> Option<(Zeroizing<Key>, Zeroizing<String>)> {
+        let (channel, clear) = self.open_request(packet)?;
+        let code = std::str::from_utf8(clear.strip_prefix(&[0])?).ok()?;
+        Some((channel, Zeroizing::new(code.to_owned())))
+    }
+
+    fn open_request(&self, packet: &[u8]) -> Option<(Zeroizing<Key>, Zeroizing<Vec<u8>>)> {
         let (peer, message) = packet.split_first_chunk::<CRYPTO_BOX_PUBLICKEYBYTES>()?;
         let channel = Zeroizing::new(crypto_box_beforenm(peer, &self.secret).ok()?);
         let clear = open(&channel, message)?;
-        let code = std::str::from_utf8(clear.strip_prefix(&[0])?).ok()?;
-        Some((channel, Zeroizing::new(code.to_owned())))
+        Some((channel, clear))
+    }
+
+    // Uploads have a separate message type. Bind the encrypted acknowledgement
+    // to this request's nonce, so an HTTP status alone never confirms receipt.
+    pub fn open_upload(&self, packet: &[u8]) -> Option<(Zeroizing<Vec<u8>>, Vec<u8>)> {
+        let (channel, clear) = self.open_request(packet)?;
+        if clear.len() < 35 || clear[0] != 0x21 {
+            return None;
+        }
+        let mut proof = [0x22; 1 + CRYPTO_BOX_NONCEBYTES];
+        proof[1..].copy_from_slice(&packet[CRYPTO_BOX_PUBLICKEYBYTES..][..CRYPTO_BOX_NONCEBYTES]);
+        Some((clear, seal(&channel, &proof)?))
     }
 }
 
@@ -78,11 +95,16 @@ pub fn reply(channel: &Key, payload: Payload, receipt: &[u8; RECEIPT_LEN]) -> Op
 
 #[cfg(test)]
 pub(crate) fn test_claim(sender: &str, key: &str) -> (Zeroizing<Key>, Vec<u8>) {
+    test_request(sender, format!("\0{key}").as_bytes())
+}
+
+#[cfg(test)]
+pub(crate) fn test_request(sender: &str, message: &[u8]) -> (Zeroizing<Key>, Vec<u8>) {
     let phone = Sender::new();
     let public: PublicKey = URL_SAFE_NO_PAD.decode(sender).unwrap().try_into().unwrap();
     let channel = Zeroizing::new(crypto_box_beforenm(&public, &phone.secret).unwrap());
     let mut packet = phone.public.to_vec();
-    packet.extend(seal(&channel, format!("\0{key}").as_bytes()).unwrap());
+    packet.extend(seal(&channel, message).unwrap());
     (channel, packet)
 }
 

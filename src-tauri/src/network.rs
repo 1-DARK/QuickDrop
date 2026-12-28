@@ -192,7 +192,13 @@ async fn connection(io: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, ap
     let service = hyper::service::service_fn(move |request| {
         let app = app.clone();
         async move {
-            match timeout(Duration::from_secs(10), app.oneshot(request)).await {
+            // Only the bounded, single-slot upload handler reads large bodies.
+            let seconds = if request.uri().path().ends_with("/upload") {
+                80
+            } else {
+                10
+            };
+            match timeout(Duration::from_secs(seconds), app.oneshot(request)).await {
                 Ok(res) => res,
                 Err(_) => Ok(StatusCode::REQUEST_TIMEOUT.into_response()),
             }

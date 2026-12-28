@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  Send notes, photos and documents to your phone with a scan.<br>
+  Move notes, photos and documents between your computer and phone with a scan.<br>
   No account or companion app required. Choose a local transfer or an internet link.
 </p>
 
@@ -37,7 +37,7 @@ If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the download
 
 **Sending a link?** Choose **Offline QR**, paste the link, and click **Save & share**. Scan the code with your phone. The link itself is in the QR code, so the devices don’t need to be on the same network.
 
-**Sending a longer note or files?** The v0.1.6 development version adds certificate-free Wi-Fi for compatible browsers. The published v0.1.5 app still requires [local HTTPS setup](#local-https-setup).
+**Sending a longer note or files?** v0.1.6 adds certificate-free Wi-Fi for compatible browsers. v0.1.5 still requires [local HTTPS setup](#local-https-setup).
 
 1. Connect your computer and phone to the **same trusted Wi-Fi** network.
 2. Select **Myself**, paste a note, and click **Save & share**. Or click **Files** or drop files onto the editor, review the list, then choose **Share over Wi-Fi**. Files never replace your note.
@@ -54,6 +54,14 @@ If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the download
 
 > [!TIP]
 > **Save & share** creates a snapshot in memory, not a file. Sharing a photo or clipboard text leaves your draft untouched. Choose **Back to note** to stop an active Wi-Fi transfer.
+
+## Receive from phone (v0.1.7)
+
+1. Connect both devices to the same trusted Wi-Fi. Click **Receive from phone** in the desktop header. Keep the window open and the QR private. Anyone with a copy can send once within five minutes.
+2. Scan the code with your phone. Allow local network access if prompted. Type a note or select up to 10 files (10 MiB combined), then tap **Send to computer**. No app or account is required. Use JPEG rather than HEIC. The same [browser requirements](#certificate-free-wi-fi-v016) and optional direct HTTPS configuration apply as for sending to your phone.
+3. Review the result within five minutes. Use **Append to draft** to keep your existing text, or **Save to Downloads** for files. Files get generic names inside a new `QuickDrop-…` folder and are never opened automatically. Choose **Discard** to clear the pending transfer. Closing the window or cancelling also stops receiving.
+
+This direction is Wi-Fi only. The QR contains the desktop public key and a random, one-use credential. The phone encrypts the credential and contents together, and checks a desktop acknowledgement bound to that request. **Received by computer** means received into memory, not saved. If confirmation fails, check the desktop before retrying. The upload endpoint cannot retrieve desktop data. Original photos travel encrypted to the desktop, which strips supported metadata before review and saving. Documents remain unchanged.
 
 ### File types and privacy
 
@@ -154,7 +162,7 @@ On macOS, quit QuickDrop and run `./test-mac.sh` with the Swift compiler install
 
 Each transfer has a fresh desktop key pair. The browser generates a fresh key pair for each claim. QuickDrop uses NaCl `box` (X25519, XSalsa20 and Poly1305) through `dryoc` and the bundled [TweetNaCl.js 1.0.3](https://www.npmjs.com/package/tweetnacl/v/1.0.3) `nacl-fast.min.js` ([license](docs/receive/tweetnacl-LICENSE.txt)). The six digits authorize a transfer; they are not an encryption key. The phone sends its public key, a random nonce and an authenticated encrypted claim. The desktop replies with a fresh nonce and authenticated encrypted content including the file type. A verification error stops the transfer without a plaintext fallback.
 
-**Hosting prerequisite for relay and certificate-free Wi-Fi:** GitHub Pages deploys `/docs` from the separately protected `receiver` branch, not `main`. Review changes to `docs/receive/` separately and promote those files through a pull request targeting `receiver` before releasing. Preserve v1 support for older clients. Keep `docs/receive/` static and free of analytics or third-party scripts. The release workflow compares the live receiver files with the release commit. Forks must change the receiver URL and allowed origin in Rust and the workflow before distributing. Direct HTTPS loads the receiver from the desktop. Deploy `offline.js` alongside the receiver. To test certificate-free Wi-Fi with a generated sample on a private LAN, install Chrome and make `playwright-core` resolvable by Node, then run `cargo test --manifest-path src-tauri/Cargo.toml --locked --bin quickdrop tests::lan_browser -- --ignored --exact`. This substitutes the local viewer assets for GitHub Pages but sends real encrypted LAN requests.
+**Hosting prerequisite for relay and certificate-free Wi-Fi:** GitHub Pages deploys `/docs` from the separately protected `receiver` branch, not `main`. Review changes to `docs/receive/` separately and promote those files through a pull request targeting `receiver` before releasing. Preserve v1 support for older clients. Keep `docs/receive/` static and free of analytics or third-party scripts. The release workflow compares the live receiver files with the release commit. Forks must change the receiver URL and allowed origin in Rust and the workflow before distributing. Direct HTTPS loads the receiver from the desktop. Deploy `offline.js` alongside the receiver. To test certificate-free Wi-Fi with a generated sample on a private LAN, install Chrome and make `playwright-core` resolvable by Node, then run `cargo test --manifest-path src-tauri/Cargo.toml --locked --bin quickdrop tests::lan_browser -- --ignored --exact`. This substitutes the local viewer assets for GitHub Pages but sends real encrypted LAN requests. For the reverse direction, use the same command with `inbox::tests::lan_upload_browser` instead of `tests::lan_browser`.
 
 ### Packaging
 
