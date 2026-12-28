@@ -57,6 +57,7 @@ let script = """
  const expected = location.pathname.length === 33 ? 'Keep this draft' : 'Hello 🍃\\n<plain text>'
  return document.querySelector('textarea').value === expected &&
  !document.querySelector('section').hidden && !location.hash &&
+ [...document.querySelectorAll('#share button')].map(b => b.textContent).join(',') === 'WhatsApp,Email,X' &&
  document.documentElement.scrollWidth <= innerWidth
 })()
 """
