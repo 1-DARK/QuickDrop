@@ -58,7 +58,7 @@ let script = """
    const group = link.nextElementSibling
    if (!group?.classList.contains('file-share')) return false
    const buttons = [...group.querySelectorAll('button')]
-   if (buttons.map(b => b.textContent).join(',') !== 'WhatsApp,Email,X') return false
+   if (buttons.map(b => b.textContent).join(',') !== 'WhatsApp,Email,X' || !buttons.every(b => b.querySelector('svg'))) return false
    // Test the actual attachment without sending it to a third-party app.
    let payload
    Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true})
@@ -70,11 +70,11 @@ let script = """
  }
  if (!document.querySelector('#files').hidden) {
    const files = [...document.querySelectorAll('#files a')]
-   if (!files.every(shareOptions)) return false
+   if (!files.every(shareOptions) || document.documentElement.scrollWidth > innerWidth) return false
    if (files.length === 1) return files[0].download === 'QuickDrop-1.zip' && files[0].href.startsWith('blob:')
    const expected = ['png','png','pdf','txt','gif','heic','mp4','mp3','apk','rar']
    return files.length === expected.length && files.every((a,i) => a.download === `QuickDrop-${i+1}.${expected[i]}`) &&
-     files[6].textContent.includes('3073 KiB') &&
+     files[6].closest('article').textContent.includes('3.15 MB') &&
      files.every(a => a.href.startsWith('blob:')) && files.slice(0,2).every(a => a.querySelector('img').naturalWidth === 42)
  }
  if (!document.querySelector('#photo').hidden) {

@@ -148,7 +148,8 @@ async function refresh() {
   $('#send-progress').hidden = !progress
   if (state === 'waiting') {
     const tries = attempts === 1 ? '1 try left' : `${attempts} tries left`
-    $('#timer').textContent = `Single use · ${tries} · Expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+    const counter = ticket.dataset.scanOnly === 'true' ? '' : `${tries} · `
+    $('#timer').textContent = `Single use · ${counter}Expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
     return
   }
   $('#ticket section').hidden = true
@@ -258,6 +259,7 @@ function showTicket({url, code, qr}, title, kind) {
     ticket.dataset.remote = String(recipient)
     $('#remote').hidden = !recipient
     const lan = !recipient && url.startsWith('https://1-dark.github.io/QuickDrop/receive/#lan.')
+    ticket.dataset.scanOnly = String(lan)
     $('#lan-tip').hidden = !lan
     if (lan) title = 'Scan to receive over Wi-Fi'
     $('#local-tip').hidden = recipient || lan
