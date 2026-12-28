@@ -14,8 +14,10 @@ input{font:26px monospace;text-align:center;letter-spacing:.25em}
 button{background:#08765b;color:white;font-weight:600}textarea{height:50vh;resize:vertical;line-height:1.6}
 textarea,input{background:white;color:#172723}
 section textarea{display:block;height:30vh;min-height:100px;margin-top:0}
-#share{display:grid;grid-template-columns:1.5fr 1fr .7fr;gap:8px;margin:10px 0}
-#share button{margin:0;padding:13px 4px;background:transparent;color:inherit;border:1px solid currentColor;font-size:15px}
+#share,.file-share{display:grid;grid-template-columns:1.5fr 1fr .7fr;gap:8px;margin:10px 0}
+#share button,.file-share button{margin:0;padding:13px 4px;background:transparent;color:inherit;border:1px solid currentColor;font-size:15px}
+.file-share small{grid-column:1/-1;line-height:1.45}
+.file-share button:disabled{opacity:.5}
 @media(prefers-color-scheme:dark){
  :root{color-scheme:dark}
  body{background:#111615;color:#edf5f2}
@@ -47,13 +49,19 @@ section textarea{display:block;height:30vh;min-height:100px;margin-top:0}
 <div id="upload" hidden>
 <label for="phone-note">Write or paste a note</label>
 <textarea id="phone-note" maxlength="16000" style="height:22vh" placeholder="Type here…"></textarea>
-<label for="phone-files">Or select up to 10 files (10 MiB total)</label>
-<input id="phone-files" type="file" style="font:inherit;letter-spacing:normal;padding:12px" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.md,.docx,.xlsx,.pptx">
-<small id="phone-summary">JPG, PNG, WebP, PDF, TXT, CSV, MD, DOCX, XLSX, PPTX</small>
+<label for="phone-files">Or select up to 50 files (1 GB total)</label>
+<input id="phone-files" type="file" style="font:inherit;letter-spacing:normal;padding:12px" multiple>
+<div id="folder-choice" hidden>
+<input id="phone-folder" type="file" webkitdirectory multiple hidden>
+<button id="choose-folder">Choose folder as ZIP</button>
+</div>
+<small id="phone-summary" style="display:block;white-space:pre-line;overflow-wrap:anywhere;margin-top:12px"></small>
 <button id="remove-files" hidden>Clear selection</button>
-<p>Send only to a computer whose QR you trust. Original files travel encrypted. The desktop strips photo metadata before saving. Documents are unchanged.</p>
+<p>Per file: video 1 GB, archives and apps 500 MB, audio and documents 100 MB, images 50 MB, text 25 MB. Folders include ZIP overhead.</p>
+<p>Send only to a computer whose QR you trust. Only individual JPEG, PNG and WebP files have metadata removed on the desktop. Folders include relative names and original metadata. Empty directories are omitted.</p>
 <button id="send" disabled>Send to computer</button>
 </div>
+<progress hidden aria-label="File transfer" style="width:100%;accent-color:#08765b;margin-top:16px"></progress>
 <p role="status"></p>
 <noscript>Enable JavaScript to open an encrypted transfer.</noscript>
 <script src="nacl-fast.min.js"></script>
