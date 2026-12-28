@@ -31,6 +31,16 @@ textarea,input{background:white;color:#172723}
 <a download style="display:block;margin-top:16px;text-align:center;padding:15px;border-radius:12px;color:white;background:#08765b;text-decoration:none">Download photo</a>
 </div>
 <div id="files" hidden></div>
+<div id="upload" hidden>
+<label for="phone-note">Write or paste a note</label>
+<textarea id="phone-note" maxlength="16000" style="height:22vh" placeholder="Type here…"></textarea>
+<label for="phone-files">Or select up to 10 files (10 MiB total)</label>
+<input id="phone-files" type="file" style="font:inherit;letter-spacing:normal;padding:12px" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,.txt,.csv,.md,.docx,.xlsx,.pptx">
+<small id="phone-summary">JPG, PNG, WebP, PDF, TXT, CSV, MD, DOCX, XLSX, PPTX</small>
+<button id="remove-files" hidden>Clear selection</button>
+<p>Send only to a computer whose QR you trust. Original files travel encrypted. The desktop strips photo metadata before saving. Documents are unchanged.</p>
+<button id="send" disabled>Send to computer</button>
+</div>
 <p role="status"></p>
 <noscript>Enable JavaScript to open an encrypted transfer.</noscript>
 <script src="nacl-fast.min.js"></script>

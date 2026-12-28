@@ -12,6 +12,11 @@
   try {
     const original = find('[aria-pressed="true"]')
     const area = find('textarea')
+    const version = `v${await window.__TAURI__.app.getVersion()}`
+    await until(() => find('#app-version').textContent === version && find('#app-version').offsetHeight > 0)
+    find('#help').click()
+    if (!find('#installed-version').textContent.endsWith(version) || !find('#installed-version').offsetHeight) throw Error('Missing installed version in Help')
+    find('#info .close').click()
     area.value = 'Hello 🍃\n<plain text>'
     area.dispatchEvent(new Event('input'))
     if (!await call('shortcut_active')) throw Error('Global registration failed')
@@ -101,6 +106,19 @@
     if (area.value !== 'Keep this draft') throw Error('Drop replaced note')
     find('#ticket .close').click()
     await wait()
+    find('#receive-phone').click()
+    await until(() => find('#inbox').open && !find('#inbox img').hidden)
+    const inbound = find('#inbox img')
+    await inbound.decode()
+    const scan = document.createElement('canvas')
+    scan.width = scan.height = 420
+    scan.getContext('2d').drawImage(inbound, 0, 0, 420, 420)
+    await call('phone_test', {input:scan.toDataURL().split(',')[1]})
+    await until(() => !find('#inbox-note').hidden)
+    if (area.value !== 'Keep this draft' || find('#inbox-note').value !== 'From phone 🍃 <text>') throw Error('Unreviewed note changed draft')
+    find('#inbox-accept').click()
+    await until(() => !find('#inbox').open && !find('#receive-phone').disabled)
+    if (area.value !== 'Keep this draft\nFrom phone 🍃 <text>') throw Error('Append failed')
     find('[data-mode="system"]').click()
     if (document.documentElement.dataset.theme !== (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) throw Error('System theme')
     original.click()

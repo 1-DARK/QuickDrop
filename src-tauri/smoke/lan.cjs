@@ -7,8 +7,10 @@ const path = require('node:path')
   try {
     const url = process.env.SAMPLE_QR
     const viewer = 'https://1-dark.github.io/QuickDrop/receive/'
-    assert(url.startsWith(viewer + '#lan.'))
-    const base = 'http://' + url.slice((viewer + '#lan.').length).split(/\.[\w-]{43}\./)[0]
+    const upload = url.startsWith(viewer + '#send.lan.')
+    const prefix = viewer + (upload ? '#send.lan.' : '#lan.')
+    assert(url.startsWith(prefix))
+    const base = 'http://' + url.slice(prefix.length).split(/\.[\w-]{43}\./)[0]
     const ctx = await browser.newContext()
     await ctx.grantPermissions(['local-network-access'], { origin: new URL(viewer).origin })
     const page = await ctx.newPage()
@@ -24,10 +26,30 @@ const path = require('node:path')
       }
       if (!req.url().startsWith(base + '/')) return route.abort()
       assert(!req.headers().referer)
-      if (req.method() === 'POST') actions.push(req.url().slice(base.length))
+      if (req.method() === 'POST') {
+        assert(!req.postDataBuffer().includes('QuickDrop private sample'))
+        assert(!req.postDataBuffer().includes(url.split('.').pop()))
+        actions.push(req.url().slice(base.length))
+      }
       return route.continue()
     })
     await page.goto(url)
+    if (upload) {
+      await page.waitForSelector('#upload:not([hidden])')
+      assert.equal(page.url(), viewer)
+      await page.setInputFiles('#phone-files', [
+        { name:'sample.png', mimeType:'image/png', buffer:require('node:fs').readFileSync(path.join(__dirname,'../tests/fixtures/alpha.png')) },
+        { name:'sample.txt', mimeType:'text/plain', buffer:Buffer.from('QuickDrop private sample') }
+      ])
+      assert.deepEqual(actions, [])
+      await page.click('#send')
+      await page.waitForSelector('text=Received by computer')
+      await page.waitForSelector('p[role="status"]:visible')
+      assert.match(await page.textContent('p[role="status"]'), /Nothing was saved automatically/)
+      assert.deepEqual(actions, ['/upload'])
+      console.log('Encrypted LAN files received; phone verified the acknowledgement')
+      return
+    }
     await page.waitForSelector('section:not([hidden])')
     assert.equal(page.url(), viewer)
     assert.equal(await page.inputValue('textarea'), 'LAN test 🍃')

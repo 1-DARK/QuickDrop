@@ -20,6 +20,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 mod channel;
 mod files;
+mod inbox;
 mod network;
 mod photo;
 mod tunnel;
@@ -71,19 +72,16 @@ impl Transfer {
     }
     fn expire(&mut self) {
         if Instant::now() >= self.end {
-            if self.payload.is_some() {
+            if self.payload.is_some() || self.status == "listening" {
                 self.finish("expired");
             } else if self.receipt.is_some() {
                 self.finish("unconfirmed");
             }
         }
     }
-    fn claim(&mut self, key: &str) -> Result<Payload, StatusCode> {
-        self.expire();
-        if self.payload.is_none() {
-            return Err(StatusCode::GONE);
-        }
-        if key != self.code && Some(key) != self.token.as_deref() {
+    fn authorize(&mut self, key: &str) -> Result<(), StatusCode> {
+        let valid_code = self.status == "waiting" && key == self.code;
+        if !valid_code && Some(key) != self.token.as_deref() {
             self.attempts -= 1;
             if self.attempts == 0 {
                 self.finish("locked");
@@ -91,6 +89,14 @@ impl Transfer {
             }
             return Err(StatusCode::FORBIDDEN);
         }
+        Ok(())
+    }
+    fn claim(&mut self, key: &str) -> Result<Payload, StatusCode> {
+        self.expire();
+        if self.status != "waiting" || self.payload.is_none() {
+            return Err(StatusCode::GONE);
+        }
+        self.authorize(key)?;
         let note = self.payload.take().unwrap();
         self.clear_access();
         self.status = "claimed";
@@ -199,6 +205,19 @@ async fn start_payload(
     ip: Ipv4Addr,
     recipient: bool,
 ) -> Result<Ticket, String> {
+    start_session(current, Some(payload), ip, recipient).await
+}
+
+async fn start_session(
+    current: &Current,
+    payload: Option<Payload>,
+    ip: Ipv4Addr,
+    recipient: bool,
+) -> Result<Ticket, String> {
+    let incoming = payload.is_none();
+    if incoming && recipient {
+        return Err("Receive is Wi-Fi only.".into());
+    }
     let endpoint = network::bind(ip, recipient).await?;
     let direct = endpoint.tls.is_some();
     let lan_viewer = !recipient && !direct && !ip.is_loopback();
@@ -213,9 +232,10 @@ async fn start_payload(
     let public_key = sender.public();
     // The trusted viewer gets the LAN address and pinned key only via the QR
     // fragment. No executable receiver is ever served over LAN HTTP.
+    let prefix = if incoming { "send." } else { "" };
     let url = if lan_viewer {
         format!(
-            "https://1-dark.github.io/QuickDrop/receive/#lan.{}{}.{}",
+            "https://1-dark.github.io/QuickDrop/receive/#{prefix}lan.{}{}.{}",
             url.trim_start_matches("http://"),
             path,
             public_key
@@ -226,41 +246,49 @@ async fn start_payload(
     let token = (!recipient).then(|| format!("{:032x}", rand::random::<u128>()));
     let link = Zeroizing::new(match &token {
         Some(value) if lan_viewer => format!("{url}.{value}"),
-        Some(value) => format!("{url}#v2.{public_key}.{value}"),
+        Some(value) => format!("{url}#{prefix}v2.{public_key}.{value}"),
         None => url.clone(),
     });
-    let code = format!("{:06}", rand::random_range(0..1_000_000));
+    let code = if incoming {
+        String::new()
+    } else {
+        format!("{:06}", rand::random_range(0..1_000_000))
+    };
     let qr = qr_svg(&link)?;
     let (tx, rx) = oneshot::channel();
     let shared = Arc::new(Mutex::new(Transfer {
         sender: Some(sender),
         receipt: None,
-        payload: Some(payload),
+        payload,
         code: code.clone(),
         token,
         end: Instant::now() + TTL,
         attempts: 2,
-        status: "waiting",
+        status: if incoming { "listening" } else { "waiting" },
         tunnel: None,
         stop: Some(tx),
     }));
     if let Some(old) = current.0.lock().unwrap().replace(shared.clone()) {
         old.lock().unwrap().finish("cancelled")
     }
-    let mut app = Router::new()
-        .route(&format!("{path}/claim"), post(receive))
-        .route(&format!("{path}/receipt"), post(acknowledge))
-        .route(
-            &format!("{path}/ready"),
-            get(|| async {
-                (
-                    [(header::CACHE_CONTROL, "no-store")],
-                    StatusCode::NO_CONTENT,
-                )
-            }),
-        )
-        .layer(axum::extract::DefaultBodyLimit::max(128))
-        .with_state(shared.clone());
+    let mut app = if incoming {
+        inbox::router(&path)
+    } else {
+        Router::new()
+            .route(&format!("{path}/claim"), post(receive))
+            .route(&format!("{path}/receipt"), post(acknowledge))
+            .route(
+                &format!("{path}/ready"),
+                get(|| async {
+                    (
+                        [(header::CACHE_CONTROL, "no-store")],
+                        StatusCode::NO_CONTENT,
+                    )
+                }),
+            )
+            .layer(axum::extract::DefaultBodyLimit::max(128))
+    }
+    .with_state(shared.clone());
     // Direct HTTPS connections use the receiver built into this app. Never
     // serve executable code through the optional Cloudflare relay.
     if direct || (!recipient && ip.is_loopback()) || (cfg!(feature = "smoke") && !lan_viewer) {
@@ -290,7 +318,12 @@ async fn start_payload(
     } else {
         // Only the independent HTTPS viewer can read cross-origin replies.
         if lan_viewer {
-            for action in ["claim", "receipt", "ready"] {
+            let actions: &[&str] = if incoming {
+                &["upload"]
+            } else {
+                &["claim", "receipt", "ready"]
+            };
+            for action in actions {
                 app = app.route(
                     &format!("{path}/{action}"),
                     axum::routing::options(|| async {
@@ -331,6 +364,17 @@ async fn start_payload(
             }
         };
         network::serve(endpoint, app, shutdown).await;
+        // An upload closes the listener before review. Expire pending content
+        // even when the webview is suspended and no longer polling status.
+        if incoming && owner.lock().unwrap().status == "received" {
+            let pending = Arc::downgrade(&owner);
+            drop(owner);
+            tokio::time::sleep(TTL).await;
+            if let Some(transfer) = pending.upgrade() {
+                transfer.lock().unwrap().expire();
+            }
+            return;
+        }
         // Drain the response first, then allow the local proxy to flush it.
         if owner.lock().unwrap().tunnel.is_some() {
             tokio::time::sleep(Duration::from_secs(2)).await;
@@ -496,6 +540,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             share,
             share_files,
+            inbox::receive_phone,
+            inbox::review_phone,
+            inbox::save_phone,
             cancel,
             status,
             offline_qr,

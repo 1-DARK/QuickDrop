@@ -6,6 +6,7 @@
 <title>QuickDrop</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
+<script src="inbox.js" defer></script>
 </head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg">
@@ -13,8 +14,9 @@
 <symbol id="wifi" viewBox="0 0 24 24"><path d="M2 8q10-9 20 0M5.5 12q6.5-6 13 0M9 16q3-3 6 0M12 20h.01"/></symbol>
 </svg>
 <header>
-<div class="brand"><span><svg viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8zM11 13 21 3"/></svg></span>QuickDrop</div>
+<div class="brand"><span><svg viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8zM11 13 21 3"/></svg></span><div>QuickDrop<small id="app-version" hidden></small></div></div>
 <div class="tools">
+<button id="receive-phone" title="Receive a note, photos or files over Wi-Fi"><svg><use href="#wifi"/></svg>Receive from phone</button>
 <span id="shortcut" hidden></span>
 <div class="themes" role="group" aria-label="Appearance">
 <button data-mode="light" title="Light" aria-label="Light"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
@@ -57,6 +59,16 @@
 <button class="primary" id="save" disabled><svg><use href="#qr"/></svg>Save &amp; share <kbd>⌘ S</kbd></button>
 </footer>
 </main>
+<dialog id="inbox" aria-labelledby="inbox-title">
+<h2 id="inbox-title">Receive from phone</h2>
+<img hidden alt="One-time Wi-Fi upload QR" width="208" height="208">
+<p id="inbox-message" role="status"></p>
+<textarea id="inbox-note" aria-label="Received note" readonly hidden></textarea>
+<ul id="inbox-files" hidden></ul>
+<p id="inbox-time"></p>
+<button class="primary" id="inbox-accept" hidden></button>
+<button class="close">Cancel</button>
+</dialog>
 <dialog id="confirm-update" aria-labelledby="update-title">
 <h2 id="update-title">Install update?</h2>
 <p>QuickDrop will download and verify the update, then close to install it. Your draft won’t be saved. Copy it elsewhere before continuing.</p>
@@ -64,9 +76,11 @@
 </dialog>
 <dialog id="info">
 <h2>How it works</h2>
+<p id="installed-version" hidden></p>
 <p id="mac-help" hidden>Press <b>⌘⇧D</b> to bring QuickDrop forward while it’s running. Closing the window stops sharing and hides the app. Quit with ⌘Q.</p>
 <p><b>Offline QR</b> puts up to 512 UTF-8 bytes directly into a QR code. Use a scanner that displays text. Copies of the QR remain readable.</p>
 <p><b>Someone</b> creates an end-to-end encrypted internet transfer. Send the full link and the OTP separately.</p>
+<p><b>Receive from phone</b> opens a one-time Wi-Fi code. Scan it on the phone, send a note or files, then review them here. Nothing is automatically saved or added to your draft.</p>
 <p><b>Myself · Wi-Fi</b></p>
 <p>1. Connect your computer and phone to the same trusted Wi-Fi network.</p>
 <p>2. Type a note and choose <b>Save &amp; share</b>. <span id="clip-help" hidden>Or choose <b>Share clipboard</b> to send copied text without changing your note.</span> Keep QuickDrop open.</p>

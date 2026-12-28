@@ -30,6 +30,17 @@ let script = """
 (()=>{
  const form=document.querySelector('form')
  if(!form || form.dataset.busy)return false
+ if(document.querySelector('#title').textContent === 'Received by computer')return true
+ if(!document.querySelector('#upload').hidden) {
+   if(!window.sent){
+     window.sent=true
+     const input=document.querySelector('#phone-note')
+     input.value='From phone 🍃 <text>'
+     input.dispatchEvent(new Event('input'))
+     document.querySelector('#send').click()
+   }
+   return false
+ }
  if('\(code)' && !form.hidden){
    document.querySelector('#code').value='\(code)'
    form.requestSubmit()

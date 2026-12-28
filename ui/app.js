@@ -10,6 +10,12 @@ const internet = $('#internet')
 const connect = $('#connect')
 let sharing = false
 
+window.__TAURI__.app.getVersion().then(version => {
+  $('#app-version').textContent = `v${version}`
+  $('#installed-version').textContent = `Installed version: QuickDrop v${version}`
+  $('#app-version').hidden = $('#installed-version').hidden = false
+}).catch(() => console.warn('Could not read the installed QuickDrop version.'))
+
 let dismissedVersion
 let availableVersion
 const confirmUpdate = $('#confirm-update')

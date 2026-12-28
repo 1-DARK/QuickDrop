@@ -61,6 +61,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             share,
             share_files,
+            inbox::receive_phone,
+            inbox::review_phone,
+            inbox::save_phone,
             cancel,
             status,
             offline_qr,

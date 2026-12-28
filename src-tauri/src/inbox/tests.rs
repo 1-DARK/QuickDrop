@@ -1,0 +1,173 @@
+use super::*;
+
+async fn listener(current: &Current) -> (Shared, Ticket, String) {
+    let ticket = start_session(current, None, Ipv4Addr::LOCALHOST, false)
+        .await
+        .unwrap();
+    assert!(ticket.code.is_empty());
+    let state = current.0.lock().unwrap().clone().unwrap();
+    let token = state.lock().unwrap().token.clone().unwrap();
+    (state, ticket, token)
+}
+
+fn message(token: &str, kind: u8, data: &[u8]) -> Vec<u8> {
+    [&[0x21], token.as_bytes(), &[kind], data].concat()
+}
+
+#[test]
+fn single_use_authenticated_receipt_and_review_expiry() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let current = Current::default();
+        let (state, ticket, token) = listener(&current).await;
+        let client = reqwest::Client::new();
+        for endpoint in ["claim", "receipt"] {
+            assert_eq!(
+                client
+                    .post(format!("{}/{endpoint}", ticket.url))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                404
+            );
+        }
+        let (phone, packet) =
+            channel::test_request(&ticket.public_key, &message(&token, 1, b"from mobile"));
+        let mut altered = packet.clone();
+        altered[80] ^= 1;
+        assert_eq!(accept(&state, &altered), Err(StatusCode::BAD_REQUEST));
+        assert_eq!(
+            accept(&state, &channel::test_claim(&ticket.public_key, &token).1),
+            Err(StatusCode::BAD_REQUEST)
+        );
+        let proof = accept(&state, &packet).unwrap();
+        let ack = channel::test_open(&phone, &proof).unwrap();
+        assert_eq!(ack[0], 0x22);
+        assert_eq!(&ack[1..], &packet[32..56]);
+        assert_eq!(accept(&state, &packet), Err(StatusCode::GONE));
+        let mut t = state.lock().unwrap();
+        assert_eq!(t.status, "received");
+        assert!(t.sender.is_none() && t.token.is_none());
+        assert_eq!(t.claim(&token), Err(StatusCode::GONE));
+        assert_eq!(pending(&mut t).unwrap().bytes, b"from mobile");
+        t.end = Instant::now();
+        assert!(pending(&mut t).is_err());
+        assert!(t.payload.is_none());
+    });
+}
+
+#[test]
+fn oversized_body_is_not_accepted_or_counted_as_an_attempt() {
+    use tower::ServiceExt;
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let current = Current::default();
+        let (state, _, _) = listener(&current).await;
+        let app = router("/test").with_state(state.clone());
+        let request = axum::http::Request::post("/test/upload")
+            .body(axum::body::Body::from(vec![0; MAX_PACKET + 1]))
+            .unwrap();
+        assert_eq!(
+            app.oneshot(request).await.unwrap().status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        let t = state.lock().unwrap();
+        assert_eq!(t.attempts, 2);
+        assert_eq!(t.status, "listening");
+    });
+}
+
+#[test]
+fn rejects_wrong_keys_invalid_batches_cancellation_and_timeout() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let current = Current::default();
+        let (state, ticket, token) = listener(&current).await;
+        for (kind, data) in [
+            (1, vec![0xff]),
+            (1, vec![b'a'; 16001]),
+            (2, b"invalid".to_vec()),
+            (3, vec![1]),
+        ] {
+            let packet = channel::test_request(&ticket.public_key, &message(&token, kind, &data)).1;
+            assert_eq!(
+                accept(&state, &packet),
+                Err(StatusCode::UNPROCESSABLE_ENTITY)
+            );
+        }
+        for expected in [StatusCode::FORBIDDEN, StatusCode::GONE] {
+            let wrong =
+                channel::test_request(&ticket.public_key, &message(&"x".repeat(32), 1, b"hello")).1;
+            assert_eq!(accept(&state, &wrong), Err(expected));
+        }
+        assert_eq!(state.lock().unwrap().status, "locked");
+        for cancel in [true, false] {
+            let (state, ticket, token) = listener(&current).await;
+            let valid = channel::test_request(&ticket.public_key, &message(&token, 1, b"hello")).1;
+            if cancel {
+                state.lock().unwrap().finish("cancelled")
+            } else {
+                state.lock().unwrap().end = Instant::now()
+            }
+            assert_eq!(accept(&state, &valid), Err(StatusCode::GONE));
+            assert!(state.lock().unwrap().payload.is_none());
+        }
+    });
+}
+
+#[test]
+fn sanitized_files_require_explicit_save_and_never_overwrite() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let root = tempfile::tempdir().unwrap();
+        let current = Current::default();
+        let (state, ticket, token) = listener(&current).await;
+        let png = include_bytes!("../../tests/fixtures/alpha.png");
+        let pdf = b"%PDF-1.7\n%%EOF";
+        let batch = [
+            &[1u8][..],
+            &(png.len() as u32).to_be_bytes(),
+            png,
+            &[5],
+            &(pdf.len() as u32).to_be_bytes(),
+            pdf,
+        ]
+        .concat();
+        let packet = channel::test_request(&ticket.public_key, &message(&token, 2, &batch)).1;
+        accept(&state, &packet).unwrap();
+        assert_eq!(root.path().read_dir().unwrap().count(), 0);
+        let mut t = state.lock().unwrap();
+        let payload = pending(&mut t).unwrap();
+        let folder = save_to(root.path(), payload).unwrap();
+        assert_eq!(
+            fs::read(folder.join("QuickDrop-1.png")).unwrap(),
+            Payload::photo(png).unwrap().bytes
+        );
+        assert_eq!(fs::read(folder.join("QuickDrop-2.pdf")).unwrap(), pdf);
+        assert_ne!(folder, save_to(root.path(), payload).unwrap());
+        t.finish("saved");
+        assert!(pending(&mut t).is_err());
+    });
+}
+
+#[test]
+#[ignore = "Opens a one-shot private LAN listener and sends generated files using Chrome"]
+fn lan_upload_browser() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let current = Current::default();
+        let ticket = start_session(&current, None, address().unwrap(), false)
+            .await
+            .unwrap();
+        let state = current.0.lock().unwrap().clone().unwrap();
+        let token = state.lock().unwrap().token.clone().unwrap();
+        assert!(ticket.url.contains("#send.lan."));
+        let status = std::process::Command::new("node")
+            .arg("smoke/lan.cjs")
+            .env("SAMPLE_QR", format!("{}.{token}", ticket.url))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let mut t = state.lock().unwrap();
+        let items = entries(pending(&mut t).unwrap()).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].0, "png");
+        assert_eq!(items[1], ("txt", b"QuickDrop private sample".as_slice()));
+    });
+}

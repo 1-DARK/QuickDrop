@@ -1,12 +1,12 @@
 {
   "productName":"QuickDrop",
-  "version":"0.1.6",
+  "version":"0.1.7",
   "identifier":"app.quickdrop.notepad",
   "build":{"frontendDist":"../ui"},
   "app":{
     "withGlobalTauri":true,
     "windows":[{"title":"QuickDrop","dragDropEnabled":false,"width":820,"height":610,"minWidth":560,"minHeight":480}],
-    "security":{"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"}
+    "security":{"capabilities":[{"identifier":"installed-version","windows":["main"],"permissions":["core:app:allow-version"]}],"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"}
   },
   "plugins": {
     "updater": {
