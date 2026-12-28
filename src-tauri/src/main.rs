@@ -252,7 +252,7 @@ async fn start_payload(
     if direct || !recipient || cfg!(feature = "smoke") {
         let page = include_str!("../../docs/receive/index.html").replace(
             "name=\"local-key\" content=\"\"",
-            &format!("name=\"local-key\" content=\"{public_key}\""),
+            &format!("name=\"local-key\" data-protocol=\"2\" content=\"{public_key}\""),
         );
         let script = |body: &'static str| {
             (
