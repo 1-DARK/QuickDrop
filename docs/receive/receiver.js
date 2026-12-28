@@ -14,6 +14,17 @@ function destination() {
     if (hash && (scan?.[2] !== local || scan[1] !== (v2 ? '2' : '1'))) throw Error()
     return { base: location.pathname.replace(/\/$/, ''), key: local, token: scan?.[3], v2 }
   }
+  if (hash.startsWith('lan.')) {
+    // Accept only a canonical private IPv4 and generated path, never arbitrary URLs.
+    const match = /^lan\.(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})\/([a-f0-9]{16})\.([\w-]{43})(?:\.([a-f0-9]{32}))?$/.exec(hash)
+    if (!match || location.origin !== 'https://1-dark.github.io') throw Error()
+    const [, ip, port, path, key, token] = match
+    const octets = ip.split('.').map(Number)
+    const [a,b] = octets
+    if (octets.join('.') !== ip || octets.some(n => n > 255) || Number(port) < 1024 || Number(port) > 65535 ||
+        !(a === 10 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168))) throw Error()
+    return { base: `http://${ip}:${port}/${path}`, key, token, v2: true, lan: true }
+  }
   // Keep the existing v0.1.4 receiver protocol working during upgrades.
   const remote = /^v([12])\.([a-z0-9-]{1,63})\.([a-f0-9]{32})\.([\w-]{43})$/.exec(hash)
   if (location.protocol !== 'https:' || !remote) throw Error()
@@ -22,6 +33,7 @@ function destination() {
 
 function request(url, body, timeout) {
   return fetch(url, {
+    ...(url.startsWith('http://') ? { targetAddressSpace: 'local' } : {}),
     method: body ? 'POST' : 'GET', body, credentials: 'omit', redirect: 'error',
     referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(timeout)
   })
@@ -38,7 +50,50 @@ async function ready(target) {
   return false
 }
 
+function clearFiles() {
+  const list = $('#files')
+  for (const a of list.querySelectorAll('a')) URL.revokeObjectURL(a.href)
+  list.replaceChildren()
+  list.hidden = true
+}
+
+async function displayFiles(data) {
+  const list = $('#files')
+  const extensions = ['', '', 'jpeg', 'png', 'webp', 'pdf', 'txt', 'csv', 'md', 'docx', 'xlsx', 'pptx']
+  let count = 0
+  try {
+    while (data.length) {
+      const kind = data[0], ext = extensions[kind]
+      if (!ext || data.length < 5 || ++count > 10) throw Error()
+      const size = new DataView(data.buffer, data.byteOffset + 1, 4).getUint32(0)
+      if (!size || size > data.length - 5) throw Error()
+      const photo = kind <= 4
+      const blob = new Blob([data.subarray(5, 5 + size)], { type: photo ? `image/${ext}` : 'application/octet-stream' })
+      data = data.subarray(5 + size)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `QuickDrop-${count}.${ext}`
+      a.textContent = `Download ${count} · ${ext.toUpperCase()} · ${Math.ceil(size / 1024)} KiB`
+      a.style.cssText = 'display:block;margin:18px 0;padding:14px;background:#08765b;color:white;border-radius:12px'
+      list.append(a)
+      if (photo) {
+        const img = new Image()
+        img.alt = `Photo ${count}`
+        img.style.cssText = 'display:block;width:100%;max-height:35vh;object-fit:contain;margin-bottom:10px'
+        a.prepend(img)
+        img.src = a.href
+        await img.decode()
+      }
+    }
+    if (!count) throw Error()
+    $('#title').textContent = count === 1 ? 'Your file' : `${count} files`
+    message.textContent = 'Save each file before leaving. Only open documents from someone you trust.'
+    list.hidden = false
+  } catch (error) { clearFiles(); throw error }
+}
+
 async function display(kind, data) {
+  if (kind === 5 && data.length <= 10 * 1048576 + 50) return displayFiles(data)
   if (kind === 1) {
     note.value = new TextDecoder('utf-8', { fatal: true }).decode(data)
     $('#title').textContent = 'Your note'
@@ -105,7 +160,9 @@ async function openTransfer(target, code) {
     }
   } catch {
     $('#title').textContent = 'Transfer unavailable'
-    message.textContent = 'Could not retrieve or verify this transfer. Ask the sender to share again.'
+    message.textContent = target.lan
+      ? 'Use the same Wi-Fi, allow local network access in a compatible browser such as Chrome, and scan a fresh code. If blocked, use direct HTTPS or choose Someone on the desktop.'
+      : 'Could not retrieve or verify this transfer. Ask the sender to share again.'
   } finally {
     phone?.secretKey.fill(0)
     credential?.fill(0)
@@ -115,6 +172,7 @@ async function openTransfer(target, code) {
 }
 
 window.addEventListener('pagehide', () => {
+  clearFiles()
   note.value = $('#code').value = ''
   if ($('img').src) URL.revokeObjectURL($('img').src)
   $('img').removeAttribute('src')
@@ -131,6 +189,9 @@ $('#copy').onclick = async () => {
 }
 
 try {
+  if (location.origin === 'https://1-dark.github.io' && location.pathname === '/QuickDrop/receive/' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./offline.js', { scope: './' }).catch(() => {})
+  }
   const target = destination()
   if (!window.nacl || !window.crypto?.getRandomValues) throw Error()
   form.onsubmit = e => { e.preventDefault(); openTransfer(target, $('#code').value) }
