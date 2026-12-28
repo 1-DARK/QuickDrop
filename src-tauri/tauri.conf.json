@@ -1,6 +1,6 @@
 {
   "productName":"QuickDrop",
-  "version":"0.1.4",
+  "version":"0.1.5",
   "identifier":"app.quickdrop.notepad",
   "build":{"frontendDist":"../ui"},
   "app":{

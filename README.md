@@ -25,7 +25,7 @@
 | macOS · Apple Silicon | [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg) | Quit any running copy, open the disk image, and drag **QuickDrop** into **Applications**. |
 | Windows · x64 | [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe) | Run the installer for your user account, then open **QuickDrop** from Start. Requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 
-The Mac app is ad-hoc signed and not notarized by Apple. The Windows installer is unsigned. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
+Through v0.1.4 the Mac app is ad-hoc signed and not notarized by Apple, and the Windows installer is unsigned. The v0.1.5 release workflow requires platform publisher signatures and Apple notarization before publication. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
 
 ### Updates
 
@@ -37,11 +37,11 @@ If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the download
 
 **Sending a link?** Choose **Offline QR**, paste the link, and click **Save & share**. Scan the code with your phone. The link itself is in the QR code, so the devices don’t need to be on the same network.
 
-**Sending a longer note or a photo?** Use Wi-Fi:
+**Sending a longer note or a photo?** For Wi-Fi in v0.1.5, complete [Local HTTPS setup](#local-https-setup) first. Without certificates you can still use Offline QR or explicitly choose **Someone** for an internet transfer.
 
 1. Connect your computer and phone to the **same trusted Wi-Fi** network.
 2. Select **Myself**, paste a note, and click **Save & share**. For a photo, click **Photo**, review the preview, then choose **Share over Wi-Fi**.
-3. Keep QuickDrop open. Scan the QR code with your phone’s camera, or open the displayed address (including `http://` and the port) and enter the six digits.
+3. Keep QuickDrop open. Scan the QR code with your phone’s camera, or open the displayed address (including `https://`, port and random path) and enter the six digits.
 4. Tap **Copy text** or **Download photo** before refreshing or leaving the page. If needed, press and hold the image to save it.
 
 | | Offline QR | Wi-Fi |
@@ -55,13 +55,25 @@ If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the download
 > [!TIP]
 > **Save & share** creates a snapshot in memory, not a file. Sharing a photo or clipboard text leaves your draft untouched. Choose **Back to note** to stop an active Wi-Fi transfer.
 
+### Local HTTPS setup
+
+**v0.1.5 development builds:** QuickDrop no longer serves the phone page over plain HTTP on the LAN. The phone must trust a certificate for the actual address. Local HTTP is limited to loopback tests and the local connection to the tunnel helper. Never click through a certificate warning.
+
+1. Choose a DNS name you control that resolves on your Wi-Fi to the desktop’s private IPv4 address. Obtain a matching TLS certificate from a trusted CA (for example, using DNS validation). Alternatively, use a managed private CA already trusted by the phone and a certificate with the desktop IP in its subject alternative names.
+2. Create `~/Library/Application Support/app.quickdrop.notepad/` on macOS or `%APPDATA%\\app.quickdrop.notepad\\` on Windows. Put the PEM chain (leaf first) in `wifi-chain.pem` and matching unencrypted PEM private key in `wifi-key.pem`. Restrict key access to your account (`chmod 600` on macOS). Do not distribute the key or use your CA’s private key.
+3. For DNS, create `network.json` there with `{"wifiHost":"drop.example.org"}` using your own name. Omit `wifiHost` for an IP certificate. QuickDrop reads the files on each share. It does not edit DNS, install roots or renew certificates.
+
 ## Send to someone over the internet (beta)
 
 1. Select **Someone**, then choose a note, clipboard text on Mac, or a photo. Confirm **Create internet link**.
 2. Send the complete link (including everything after `#`) or QR to the recipient. Choose **Show OTP** and give them the six digits separately, for example by voice.
 3. Keep QuickDrop open. The recipient enters the OTP in their browser. The link closes after one successful claim, two incorrect attempts across all devices, five minutes, or cancellation. Start a new share to try again.
 
-**Encrypted sharing (v0.1.4 and later):** Check that the link starts with `https://1-dark.github.io/QuickDrop/receive/#v1.` before entering the OTP. The receiver opens in your browser without installing an app. It encrypts the OTP and decrypts the note or photo locally. Anyone with both the link and OTP can claim the transfer. **Myself** and **Offline QR** do not use the tunnel.
+**Default relay mode:** Check the origin and path `https://1-dark.github.io/QuickDrop/receive/` before entering the OTP. v0.1.4 links have a `#v1.` fragment and v0.1.5 links use `#v2.`. The desktop and phone check tunnel readiness before use. Only readiness probes are retried, never an OTP submission. Anyone with both the link and OTP can claim the transfer.
+
+**Direct HTTPS mode (v0.1.5):** To serve the receiver and transfer directly without GitHub Pages or Cloudflare, add `"internetHost":"send.example.org","internetPort":8443` to the same `network.json` object. Use your own reachable DNS name and trusted `internet-chain.pem` and `internet-key.pem` as above. The port defaults to 8443. Route that external TCP port to the same port on your desktop’s private IPv4 interface using infrastructure you control. QuickDrop does not configure your firewall or router. This exposes your network address to the recipient and requires inbound connectivity. The link should point to your configured HTTPS host. Direct mode never falls back to a relay on connection failure. GitHub update checks are separate.
+
+**Delivery (v0.1.5):** The first valid claim consumes the share immediately. The encrypted response contains a random, single-use receipt. The receiver returns it only after authenticating and decoding the content. **Delivered** confirms browser receipt, not that a human read or saved the file. After 90 seconds without a valid receipt the sender sees **Delivery not confirmed**; check with the recipient before sharing again.
 
 ## Shortcuts
 
@@ -80,13 +92,14 @@ Choose **Light**, **Dark**, or **System** in the header. QuickDrop remembers you
 > [!WARNING]
 > **Version matters:** v0.1.3 and earlier do not have application-layer encryption. Their local HTTP traffic is readable on the network, and Cloudflare handles plaintext internet transfers. v0.1.2 and earlier also send the original photo, which may include GPS coordinates.
 
-- **Internet (v0.1.4 and later):** End-to-end encryption between QuickDrop and the recipient’s browser protects the code and content from the [Cloudflare relay](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). The relay can still see connection metadata, traffic size and timing, and can interrupt a transfer. GitHub Pages serves the receiver independently. The fragment with the relay address and sender public key is not part of the HTTP request to GitHub. You must trust the receiver site, both devices and the channel used to send the link.
-- **Wi-Fi (v0.1.4 and later):** The same encryption protects against passive monitoring. For offline use the browser still loads the receiver over local HTTP. An active attacker could replace that page and steal the code or content. Use a trusted network only; this is not authenticated HTTPS.
+- **Relayed internet sharing (v0.1.4 and later):** End-to-end encryption between QuickDrop and the recipient’s browser protects the code and content from the [Cloudflare relay](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/). The relay can still see connection metadata, traffic size and timing, and can interrupt a transfer. GitHub Pages serves the receiver independently. The fragment with the relay address and sender public key is not part of the HTTP request to GitHub. You must trust the receiver site, both devices and the channel used to send the link.
+- **Wi-Fi:** v0.1.4 loads the browser page over HTTP, which an active attacker could replace. v0.1.5 requires HTTPS. Direct Wi-Fi and direct internet mode serve the receiver embedded in the app; neither needs GitHub Pages or a tunnel.
 
 - **Photos (v0.1.3 and later):** QuickDrop automatically removes embedded location, camera, timestamp and comment data from the shared copy on both Wi-Fi and internet transfers. It preserves display orientation and does not recompress the pixels or change your original. If metadata removal fails, sharing stops. Check the picture itself for visible addresses or other private details.
 - **Wi-Fi:** The QR link and six-digit code unlock the same snapshot. The first successful request consumes it, even if the connection drops before the phone receives the response. Two incorrect codes across all devices close the transfer and invalidate the QR link. Start a new share to try again. Cancellation or five minutes also end the transfer.
 - **Offline QR:** QuickDrop starts no server. The code never expires, so a screenshot remains readable after you close the window.
-- **On your computer:** QuickDrop writes no note files. Quitting discards the draft. Stopping a transfer can’t erase a copy already received on a phone.
+- **Disruption:** v0.1.5 uses random paths, limits concurrent connections and the rate per peer and per transfer, and enforces timeouts. Relayed requests share the loopback peer limit. This reduces disruption but cannot prevent it: someone with the link can still use up both attempts.
+- **Memory:** QuickDrop writes no note files. It clears owned transfer buffers, codes, keys and receipts when no longer needed, and removes the phone preview on page exit. This is best-effort, not guaranteed erasure of JavaScript strings, OS buffers, swap, clipboard history or saved copies. Closing the Mac window preserves your draft; clear it or quit to discard it.
 
 ## Troubleshooting
 
@@ -131,9 +144,9 @@ On macOS, quit QuickDrop and run `./test-mac.sh` with the Swift compiler install
 
 ### Encrypted receiver
 
-Each transfer has a fresh desktop key pair. The browser generates a fresh key pair for each claim. QuickDrop uses NaCl `box` (X25519, XSalsa20 and Poly1305) through RustCrypto `crypto_box` and the bundled [TweetNaCl.js 1.0.3](https://www.npmjs.com/package/tweetnacl/v/1.0.3) `nacl-fast.min.js` ([license](docs/receive/tweetnacl-LICENSE.txt)). The six digits authorize a transfer; they are not an encryption key. The phone sends its public key, a random nonce and an authenticated encrypted claim. The desktop replies with a fresh nonce and authenticated encrypted content including the file type. A verification error stops the transfer without a plaintext fallback.
+Each transfer has a fresh desktop key pair. The browser generates a fresh key pair for each claim. QuickDrop uses NaCl `box` (X25519, XSalsa20 and Poly1305) through `dryoc` and the bundled [TweetNaCl.js 1.0.3](https://www.npmjs.com/package/tweetnacl/v/1.0.3) `nacl-fast.min.js` ([license](docs/receive/tweetnacl-LICENSE.txt)). The six digits authorize a transfer; they are not an encryption key. The phone sends its public key, a random nonce and an authenticated encrypted claim. The desktop replies with a fresh nonce and authenticated encrypted content including the file type. A verification error stops the transfer without a plaintext fallback.
 
-**Hosting prerequisite for internet shares:** In repository **Settings → Pages**, deploy `main` from `/docs` over HTTPS. Keep `docs/receive/` static and free of analytics or third-party scripts. The release workflow compares the live receiver files with the release commit. Forks must change the receiver URL and allowed origin in Rust and the workflow before distributing. Wi-Fi loads these same files from the desktop and needs no external service.
+**Hosting prerequisite for relay mode:** GitHub Pages deploys `/docs` from the separately protected `receiver` branch, not `main`. Review changes to `docs/receive/` separately and promote those files through a pull request targeting `receiver` before releasing. Preserve v1 support for older clients. Keep `docs/receive/` static and free of analytics or third-party scripts. The release workflow compares the live receiver files with the release commit. Forks must change the receiver URL and allowed origin in Rust and the workflow before distributing. Wi-Fi loads these same files from the desktop and needs no external service.
 
 ### Packaging
 
@@ -149,9 +162,11 @@ For Windows packaging, install the `x86_64-pc-windows-gnu` Rust target, MinGW-w6
 
 ### CI and releases
 
-[CI](.github/workflows/ci.yml) runs on pull requests and pushes to `main`. It checks JavaScript and shell syntax, Rust formatting and Clippy, runs Rust tests on macOS and Windows, and runs the desktop and phone smoke tests on macOS. These jobs have read-only repository access and do not receive the signing key.
+[CI](.github/workflows/ci.yml) runs on pull requests, pushes to `main` and a weekly schedule. It checks RustSec advisories and dependency sources with `cargo deny --manifest-path src-tauri/Cargo.toml --locked check advisories sources`. Dependabot checks Cargo and action updates weekly. It checks JavaScript and shell syntax, Rust formatting and Clippy, runs Rust tests on macOS and Windows, and runs the desktop and phone smoke tests on macOS. These jobs have read-only repository access and do not receive the signing key.
 
-**One-time setup:** In GitHub **Settings → Environments**, create `release`. Restrict deployments to `main` and configure required reviewers if desired. Store the contents of the existing `~/.tauri/quickdrop.key` as the environment secret `TAURI_SIGNING_PRIVATE_KEY`. Back up the key securely outside Git. Existing installs trust only the public key in `src-tauri/tauri.conf.json`.
+**One-time setup:** In GitHub **Settings → Environments**, restrict `release` to `main` and require reviewer approval. This repository has those controls enabled. Store the contents of the existing `~/.tauri/quickdrop.key` as the environment secret `TAURI_SIGNING_PRIVATE_KEY`. Back up the key securely outside Git. Existing installs trust only the public key in `src-tauri/tauri.conf.json`.
+
+**Publisher signing:** [sign-platforms.sh](packaging/sign-platforms.sh) uses separate release environment secrets. Supply `MAC_CERT_P12_B64`, `MAC_CERT_PASSWORD`, `MAC_SIGN_IDENTITY` (full `Developer ID Application: …` name), `APPLE_API_KEY_P8_B64`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID` (team App Store Connect key), and `WIN_CERT_PFX_B64`, `WIN_CERT_PASSWORD` (trusted Authenticode certificate including its chain). `_B64` values are base64-encoded files, not paths. Never commit or paste private keys into issues. Hardware-backed or managed Windows credentials require a compatible signing provider instead of the PFX step. Local development builds are not publisher-signed. The workflow blocks publication on missing credentials, invalid signatures or failed notarization.
 
 **To publish:**
 
@@ -159,4 +174,4 @@ For Windows packaging, install the `x86_64-pc-windows-gnu` Rust target, MinGW-w6
 2. Open **Actions → Release → Run workflow**. Select `main` and enter the version without `v` (for example, `0.1.2`). Do not create the tag first.
 3. Approve the `release` deployment if required. The [release workflow](.github/workflows/release.yml) checks the version, reruns CI on the selected commit, builds and verifies both installers, signs the updates, and tests the signatures in `latest.json`. Only then can the publish job create the tag and GitHub Release. Pushes alone never publish.
 
-For a local packaging check, build both installers on Apple Silicon and run `node packaging/sign-updates.mjs` with `7zz` and `npx` available. This uses `~/.tauri/quickdrop.key` and its `.pub` file by default and writes to `dist/` without publishing.
+For a local development packaging check, build both installers on Apple Silicon and run `./packaging/verify.sh` with `7zz` available. This does not sign or publish. `node packaging/sign-updates.mjs` requires verified publisher-signed artifacts, `osslsigncode` and `npx`; it uses `~/.tauri/quickdrop.key` and its `.pub` file by default.

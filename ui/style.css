@@ -136,6 +136,7 @@ strong { font: 600 24px monospace; letter-spacing: 5px; color: var(--accent) }
 #link { width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 9px; background:var(--faint); color:var(--ink); font: 13px system-ui }
 #remote { margin: 10px 0 4px }
 #remote .actions { margin-top: 5px; gap: 6px }
+#url, #error p { overflow-wrap: anywhere }
 #remote button { color:var(--accent); font-weight:600 }
 #internet .close { margin-top:8px }
 #ticket[data-remote=true] img { width:185px; height:185px }

@@ -117,34 +117,51 @@ pub async fn publish(current: &Current, mut ticket: Ticket) -> Result<Ticket, St
         }
         s.tunnel = Some(helper);
     }
-    let until = Instant::now() + Duration::from_secs(35);
+    let until = Instant::now() + Duration::from_secs(45);
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "Could not check tunnel readiness.")?;
+    let mut hostname = None;
     loop {
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        let mut s = state.lock().unwrap();
-        if s.payload.is_none() {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        if state.lock().unwrap().payload.is_none() {
             return Err("Sharing cancelled.".into());
         }
-        match rx.try_recv() {
-            Ok(host) => {
-                // A separate HTTPS origin supplies the trusted receiver code.
-                // Neither the hosting service nor the relay receives the OTP in clear.
-                let url = format!(
-                    "https://1-dark.github.io/QuickDrop/receive/#v1.{host}.{path}.{}",
-                    ticket.public_key
-                );
-                ticket.qr = super::qr_svg(&url)?;
-                ticket.url = url;
-                return Ok(ticket);
-            }
-            Err(mpsc::TryRecvError::Empty) if Instant::now() < until => continue,
-            _ => {
-                s.finish("failed");
-                return Err(
-                    "Couldn’t connect to Cloudflare. Check your internet connection and try again."
-                        .into(),
-                );
+        if Instant::now() >= until {
+            return Err("The tunnel did not become ready. Try again or use Wi-Fi.".into());
+        }
+        if hostname.is_none() {
+            match rx.try_recv() {
+                Ok(host) => hostname = Some(host),
+                Err(mpsc::TryRecvError::Empty) => continue,
+                Err(_) => return Err("The tunnel helper stopped. Check your connection.".into()),
             }
         }
+        let host = hostname.as_deref().unwrap();
+        // Registration can precede DNS propagation. Only retry a harmless probe,
+        // never the OTP or a one-shot download.
+        let probe = format!("https://{host}.trycloudflare.com/{path}/ready");
+        if !client
+            .get(probe)
+            .send()
+            .await
+            .is_ok_and(|res| res.status() == StatusCode::NO_CONTENT)
+        {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            continue;
+        }
+        if state.lock().unwrap().payload.is_none() {
+            return Err("Sharing cancelled.".into());
+        }
+        let url = format!(
+            "https://1-dark.github.io/QuickDrop/receive/#v2.{host}.{path}.{}",
+            ticket.public_key
+        );
+        ticket.qr = super::qr_svg(&url)?;
+        ticket.url = url;
+        return Ok(ticket);
     }
 }
 
@@ -160,7 +177,7 @@ fn live_sample() {
             .unwrap();
         let ticket = publish(&current, local).await.unwrap();
         let state = current.0.lock().unwrap().clone().unwrap();
-        let fragment = ticket.url.split_once("#v1.").unwrap().1;
+        let fragment = ticket.url.split_once("#v2.").unwrap().1;
         let fields: Vec<_> = fragment.split('.').collect();
         assert_eq!(fields[2], ticket.public_key);
         let endpoint = format!(
@@ -190,10 +207,17 @@ fn live_sample() {
         };
         let (phone, response) = claim(&ticket.code);
         assert!(response.ends_with(b"200"));
-        assert_eq!(
-            channel::test_open(&phone, &response[..response.len() - 3]).unwrap(),
-            b"\x01QuickDrop test"
-        );
+        let opened = channel::test_open(&phone, &response[..response.len() - 3]).unwrap();
+        assert_eq!(&opened[33..], sample.as_bytes());
+        assert_eq!(state.lock().unwrap().status, "claimed");
+        let res = reqwest::Client::new()
+            .post(endpoint.replace("/claim", "/receipt"))
+            .body(opened[1..33].to_vec())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        assert_eq!(state.lock().unwrap().status, "delivered");
         tokio::time::sleep(Duration::from_secs(5)).await;
         assert!(state.lock().unwrap().tunnel.is_none());
     });

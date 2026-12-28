@@ -6,18 +6,55 @@ function destination() {
   const local = $('meta[name="local-key"]').content
   const hash = location.hash.slice(1)
   history.replaceState(null, '', location.pathname)
+  if (location.protocol !== 'https:' && location.hostname !== '127.0.0.1') throw Error()
   if (local) {
-    // A Wi-Fi scan carries the sender public key and a one-time token.
-    // Manual entry gets the public key from the local page instead.
-    const scan = /^v1\.([\w-]{43})\.([a-f0-9]{32})$/.exec(hash)
-    if (hash && scan?.[1] !== local) throw Error()
-    return { url: location.pathname.replace(/\/$/, '') + '/claim', key: local, token: scan?.[2] }
+    // Only the desktop declares its protocol. Neither path nor fragment selects it.
+    const v2 = $('meta[name="local-key"]').dataset.protocol === '2'
+    const scan = /^v([12])\.([\w-]{43})\.([a-f0-9]{32})$/.exec(hash)
+    if (hash && (scan?.[2] !== local || scan[1] !== (v2 ? '2' : '1'))) throw Error()
+    return { base: location.pathname.replace(/\/$/, ''), key: local, token: scan?.[3], v2 }
   }
-  // The separate HTTPS viewer never loads code from the relay or accepts
-  // arbitrary URLs. The fragment is not sent to the viewer host.
-  const remote = /^v1\.([a-z0-9-]{1,63})\.([a-f0-9]{32})\.([\w-]{43})$/.exec(hash)
+  // Keep the existing v0.1.4 receiver protocol working during upgrades.
+  const remote = /^v([12])\.([a-z0-9-]{1,63})\.([a-f0-9]{32})\.([\w-]{43})$/.exec(hash)
   if (location.protocol !== 'https:' || !remote) throw Error()
-  return { url: `https://${remote[1]}.trycloudflare.com/${remote[2]}/claim`, key: remote[3] }
+  return { base: `https://${remote[2]}.trycloudflare.com/${remote[3]}`, key: remote[4], v2: remote[1] === '2', relay: true }
+}
+
+function request(url, body, timeout) {
+  return fetch(url, {
+    method: body ? 'POST' : 'GET', body, credentials: 'omit', redirect: 'error',
+    referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(timeout)
+  })
+}
+
+async function ready(target) {
+  if (!target.v2 || !target.relay) return true
+  for (let i = 0; i < 4; i++) {
+    try {
+      if ((await request(target.base + '/ready', null, 4000)).status === 204) return true
+    } catch { /* The tunnel's DNS record may not be visible here yet. */ }
+    await new Promise(resolve => setTimeout(resolve, 1000 * (i + 1)))
+  }
+  return false
+}
+
+async function display(kind, data) {
+  if (kind === 1) {
+    note.value = new TextDecoder('utf-8', { fatal: true }).decode(data)
+    $('#title').textContent = 'Your note'
+    $('section').hidden = false
+    return
+  }
+  const type = { 2: 'image/jpeg', 3: 'image/png', 4: 'image/webp' }[kind]
+  if (!type) throw Error()
+  const url = URL.createObjectURL(new Blob([data], { type }))
+  $('img').src = url
+  try { await $('img').decode() } catch (error) { URL.revokeObjectURL(url); throw error }
+  $('a').href = url
+  $('a').download = 'QuickDrop.' + type.split('/')[1].replace('jpeg', 'jpg')
+  $('#title').textContent = 'Your photo'
+  $('#photo').hidden = false
+  message.textContent = 'You can also press and hold the photo to save it.'
 }
 
 async function openTransfer(target, code) {
@@ -27,17 +64,23 @@ async function openTransfer(target, code) {
   $('#code').value = ''
   $('#title').textContent = 'Opening…'
   message.textContent = ''
-  let phone
+  let phone, clear, credential
   try {
+    if (!await ready(target)) {
+      $('#title').textContent = 'Connection not ready'
+      message.textContent = 'No code was submitted. Wait a moment and try again.'
+      form.hidden = false
+      return
+    }
     const sender = Uint8Array.from(atob(target.key.replace(/-/g, '+').replace(/_/g, '/') + '='), c => c.charCodeAt(0))
     phone = nacl.box.keyPair()
     const nonce = nacl.randomBytes(nacl.box.nonceLength)
-    const claim = nacl.box(new TextEncoder().encode('\0' + code), nonce, sender, phone.secretKey)
+    credential = new TextEncoder().encode('\0' + code)
+    code = ''
+    const claim = nacl.box(credential, nonce, sender, phone.secretKey)
+    credential.fill(0)
     const body = new Uint8Array([...phone.publicKey, ...nonce, ...claim])
-    const res = await fetch(target.url, {
-      method: 'POST', body, credentials: 'omit', redirect: 'error',
-      referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(90000)
-    })
+    const res = await request(target.base + '/claim', body, 90000)
     if (res.status === 403) {
       form.hidden = false
       $('#title').textContent = 'Check your code'
@@ -52,33 +95,32 @@ async function openTransfer(target, code) {
     }
     if (!res.ok) throw Error()
     const packet = new Uint8Array(await res.arrayBuffer())
-    const clear = nacl.box.open(packet.subarray(24), packet.subarray(0, 24), sender, phone.secretKey)
-    if (!clear) throw Error()
-    const data = clear.subarray(1)
-    if (clear[0] === 1) {
-      note.value = new TextDecoder('utf-8', { fatal: true }).decode(data)
-      $('#title').textContent = 'Your note'
-      $('section').hidden = false
-      return
+    clear = nacl.box.open(packet.subarray(24), packet.subarray(0, 24), sender, phone.secretKey)
+    if (!clear || (target.v2 && clear.length < 34)) throw Error()
+    await display(target.v2 ? clear[0] - 0x10 : clear[0], clear.subarray(target.v2 ? 33 : 1))
+    // Never resend a claim. Confirm only after authentication and decoding.
+    if (target.v2) {
+      const ack = await request(target.base + '/receipt', clear.subarray(1, 33), 8000).catch(() => null)
+      if (ack?.status !== 204) message.textContent = 'Received, but the sender could not be notified.'
     }
-    const type = { 2: 'image/jpeg', 3: 'image/png', 4: 'image/webp' }[clear[0]]
-    if (!type) throw Error()
-    const url = URL.createObjectURL(new Blob([data], { type }))
-    $('img').src = url
-    $('a').href = url
-    $('a').download = 'QuickDrop.' + type.split('/')[1].replace('jpeg', 'jpg')
-    $('#title').textContent = 'Your photo'
-    $('#photo').hidden = false
-    message.textContent = 'You can also press and hold the photo to save it.'
   } catch {
     $('#title').textContent = 'Transfer unavailable'
     message.textContent = 'Could not retrieve or verify this transfer. Ask the sender to share again.'
   } finally {
     phone?.secretKey.fill(0)
+    credential?.fill(0)
+    clear?.fill(0)
     delete form.dataset.busy
   }
 }
 
+window.addEventListener('pagehide', () => {
+  note.value = $('#code').value = ''
+  if ($('img').src) URL.revokeObjectURL($('img').src)
+  $('img').removeAttribute('src')
+  $('a').removeAttribute('href')
+  $('section').hidden = $('#photo').hidden = true
+})
 $('#copy').onclick = async () => {
   note.focus(); note.select(); note.setSelectionRange(0, note.value.length)
   try {
@@ -92,8 +134,10 @@ try {
   const target = destination()
   if (!window.nacl || !window.crypto?.getRandomValues) throw Error()
   form.onsubmit = e => { e.preventDefault(); openTransfer(target, $('#code').value) }
-  if (target.token) openTransfer(target, target.token)
-  else {
+  if (target.token) {
+    openTransfer(target, target.token)
+    delete target.token
+  } else {
     $('#title').textContent = 'Enter your code'
     form.hidden = false
   }

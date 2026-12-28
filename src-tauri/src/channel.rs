@@ -1,39 +1,65 @@
-//! One ephemeral NaCl box per transfer and recipient. The six-digit code is
-//! authorization *inside* the box, never a key or a password-derived key.
+//! NaCl box, interoperable with the receiver's TweetNaCl. The code authorizes
+//! one transfer inside the encrypted channel; it is not an encryption key.
 use super::Payload;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use crypto_box::{
-    aead::{Aead, AeadCore, OsRng},
-    PublicKey, SalsaBox, SecretKey,
+use dryoc::{
+    classic::{
+        crypto_box::{
+            crypto_box_beforenm, crypto_box_easy_afternm, crypto_box_keypair_inplace,
+            crypto_box_open_easy_afternm, Nonce, PublicKey, SecretKey,
+        },
+        crypto_secretbox::Key,
+    },
+    constants::{CRYPTO_BOX_MACBYTES, CRYPTO_BOX_NONCEBYTES, CRYPTO_BOX_PUBLICKEYBYTES},
 };
+use zeroize::Zeroizing;
 
-pub struct Sender(SecretKey);
+pub const RECEIPT_LEN: usize = 32;
+pub struct Sender {
+    public: PublicKey,
+    secret: Zeroizing<SecretKey>,
+}
 
 impl Sender {
     pub fn new() -> Self {
-        Self(SecretKey::generate(&mut OsRng))
+        let mut public = PublicKey::default();
+        let mut secret = Zeroizing::new(SecretKey::default());
+        crypto_box_keypair_inplace(&mut public, &mut secret);
+        Self { public, secret }
     }
 
     pub fn public(&self) -> String {
-        URL_SAFE_NO_PAD.encode(self.0.public_key().as_bytes())
+        URL_SAFE_NO_PAD.encode(self.public)
     }
 
-    // Phone public key (32) || nonce (24) || NaCl box of 0x00 || code/token.
-    // The direction byte prevents a claim from being accepted as a response.
-    pub fn open_claim(&self, packet: &[u8]) -> Option<(SalsaBox, String)> {
-        let (public, rest) = packet.split_at_checked(32)?;
-        let (nonce, ciphertext) = rest.split_at_checked(24)?;
-        let peer = PublicKey::from_slice(public).ok()?;
-        let channel = SalsaBox::new(&peer, &self.0);
-        let clear = channel.decrypt(nonce.into(), ciphertext).ok()?;
-        let key = std::str::from_utf8(clear.strip_prefix(&[0])?).ok()?;
-        Some((channel, key.to_owned()))
+    // Phone public key || nonce || authenticated box of 0x00 || code/token.
+    pub fn open_claim(&self, packet: &[u8]) -> Option<(Zeroizing<Key>, Zeroizing<String>)> {
+        let (peer, message) = packet.split_first_chunk::<CRYPTO_BOX_PUBLICKEYBYTES>()?;
+        let channel = Zeroizing::new(crypto_box_beforenm(peer, &self.secret).ok()?);
+        let clear = open(&channel, message)?;
+        let code = std::str::from_utf8(clear.strip_prefix(&[0])?).ok()?;
+        Some((channel, Zeroizing::new(code.to_owned())))
     }
 }
 
-// Nonce (24) || NaCl box of type byte || file bytes. Authenticate the type
-// along with the content, and don't expose it in an HTTP header.
-pub fn reply(channel: &SalsaBox, payload: Payload) -> Option<Vec<u8>> {
+fn open(channel: &Key, packet: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    let (nonce, ciphertext) = packet.split_first_chunk::<CRYPTO_BOX_NONCEBYTES>()?;
+    let mut clear = Zeroizing::new(vec![0; ciphertext.len().checked_sub(CRYPTO_BOX_MACBYTES)?]);
+    crypto_box_open_easy_afternm(&mut clear, ciphertext, nonce, channel).ok()?;
+    Some(clear)
+}
+
+fn seal(channel: &Key, clear: &[u8]) -> Option<Vec<u8>> {
+    let nonce: Nonce = rand::random();
+    let mut packet = vec![0; nonce.len() + CRYPTO_BOX_MACBYTES + clear.len()];
+    packet[..nonce.len()].copy_from_slice(&nonce);
+    crypto_box_easy_afternm(&mut packet[nonce.len()..], clear, &nonce, channel).ok()?;
+    Some(packet)
+}
+
+// v2: nonce || box(type || random receipt || bytes). Only the browser that
+// opens this particular response can return its receipt.
+pub fn reply(channel: &Key, payload: Payload, receipt: &[u8; RECEIPT_LEN]) -> Option<Vec<u8>> {
     let kind = match payload.mime {
         "text/plain; charset=utf-8" => 1,
         "image/jpeg" => 2,
@@ -41,34 +67,27 @@ pub fn reply(channel: &SalsaBox, payload: Payload) -> Option<Vec<u8>> {
         "image/webp" => 4,
         _ => return None,
     };
-    let mut clear = payload.bytes;
-    clear.insert(0, kind);
-    let nonce = SalsaBox::generate_nonce(&mut OsRng);
-    let mut packet = nonce.to_vec();
-    packet.extend(channel.encrypt(&nonce, clear.as_slice()).ok()?);
-    Some(packet)
+    let mut clear = Zeroizing::new(Vec::with_capacity(1 + RECEIPT_LEN + payload.bytes.len()));
+    clear.push(0x10 | kind);
+    clear.extend_from_slice(receipt);
+    clear.extend_from_slice(&payload.bytes);
+    drop(payload);
+    seal(channel, &clear)
 }
 
 #[cfg(test)]
-pub(crate) fn test_claim(sender: &str, key: &str) -> (SalsaBox, Vec<u8>) {
-    let phone = SecretKey::generate(&mut OsRng);
-    let public = PublicKey::from_slice(&URL_SAFE_NO_PAD.decode(sender).unwrap()).unwrap();
-    let channel = SalsaBox::new(&public, &phone);
-    let mut packet = phone.public_key().as_bytes().to_vec();
-    let nonce = SalsaBox::generate_nonce(&mut OsRng);
-    packet.extend(nonce);
-    packet.extend(
-        channel
-            .encrypt(&nonce, format!("\0{key}").as_bytes())
-            .unwrap(),
-    );
+pub(crate) fn test_claim(sender: &str, key: &str) -> (Zeroizing<Key>, Vec<u8>) {
+    let phone = Sender::new();
+    let public: PublicKey = URL_SAFE_NO_PAD.decode(sender).unwrap().try_into().unwrap();
+    let channel = Zeroizing::new(crypto_box_beforenm(&public, &phone.secret).unwrap());
+    let mut packet = phone.public.to_vec();
+    packet.extend(seal(&channel, format!("\0{key}").as_bytes()).unwrap());
     (channel, packet)
 }
 
 #[cfg(test)]
-pub(crate) fn test_open(channel: &SalsaBox, packet: &[u8]) -> Option<Vec<u8>> {
-    let (nonce, ciphertext) = packet.split_at_checked(24)?;
-    channel.decrypt(nonce.into(), ciphertext).ok()
+pub(crate) fn test_open(channel: &Key, packet: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    open(channel, packet)
 }
 
 #[test]
@@ -77,7 +96,7 @@ fn authenticates_both_directions_and_binds_the_recipient() {
     let (phone, request) = test_claim(&sender.public(), "123456");
     let (other, _) = test_claim(&sender.public(), "123456");
     let (channel, code) = sender.open_claim(&request).unwrap();
-    assert_eq!(code, "123456");
+    assert_eq!(code.as_str(), "123456");
     assert!(Sender::new().open_claim(&request).is_none());
     assert!(sender.open_claim(code.as_bytes()).is_none());
     let mut bad = request;
@@ -89,9 +108,13 @@ fn authenticates_both_directions_and_binds_the_recipient() {
             mime: "image/jpeg",
             bytes: b"private photo".to_vec(),
         },
+        &[42; RECEIPT_LEN],
     )
     .unwrap();
-    assert_eq!(test_open(&phone, &response).unwrap(), b"\x02private photo");
+    let opened = test_open(&phone, &response).unwrap();
+    assert_eq!(opened[0], 0x12);
+    assert_eq!(opened[1..33], [42; RECEIPT_LEN]);
+    assert_eq!(&opened[33..], b"private photo");
     assert!(test_open(&other, &response).is_none());
     response[25] ^= 1;
     assert!(test_open(&phone, &response).is_none());

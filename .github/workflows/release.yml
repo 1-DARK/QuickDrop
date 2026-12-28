@@ -62,15 +62,27 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           rustup target add x86_64-pc-windows-gnu
-          brew install mingw-w64 makensis sevenzip
+          brew install mingw-w64 makensis sevenzip osslsigncode
       - name: Build both installers
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
         run: |
-          ./package-dmg.sh
+          ./package-mac.sh
           ./package-windows.sh
+      - name: Sign applications and installers and notarize macOS artifacts
+        env:
+          MAC_CERT_P12_B64: ${{ secrets.MAC_CERT_P12_B64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          MAC_SIGN_IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
+          APPLE_API_KEY_P8_B64: ${{ secrets.APPLE_API_KEY_P8_B64 }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
+          WIN_CERT_PFX_B64: ${{ secrets.WIN_CERT_PFX_B64 }}
+          WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+        run: ./packaging/sign-platforms.sh
       - name: Verify installers, sign updates and test the signed manifest
         env:
+          QUICKDROP_RELEASE: '1'
           SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
           : "${SIGNING_KEY:?Set TAURI_SIGNING_PRIVATE_KEY in the release environment}"
@@ -94,8 +106,25 @@ jobs:
             dist/SHA256SUMS
             dist/latest.json
 
-  publish:
+  windows-trust:
     needs: package
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-release
+          path: dist
+      - name: Verify Authenticode with Windows trust store
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature dist/QuickDrop-Setup-x64.exe
+          if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) {
+            throw 'Installer needs a trusted publisher signature and timestamp.'
+          }
+
+  publish:
+    needs: windows-trust
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -221,6 +221,83 @@ fn webp(bytes: &[u8]) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
+    // Synthetic 37x21 Pillow images: GPS IFD, camera, timestamp, comments,
+    // orientation 6, transparency, progressive scans and mirrored second frames.
+    #[test]
+    fn real_containers_preserve_pixels_and_only_keep_display_orientation() {
+        for source in [
+            include_bytes!("../tests/fixtures/baseline.jpg").as_slice(),
+            include_bytes!("../tests/fixtures/progressive.jpg"),
+            include_bytes!("../tests/fixtures/alpha.png"),
+            include_bytes!("../tests/fixtures/moving.png"),
+            include_bytes!("../tests/fixtures/lossless.webp"),
+            include_bytes!("../tests/fixtures/moving.webp"),
+        ] {
+            let clean = Payload::photo(source).unwrap();
+            assert!(source.windows(14).any(|s| s == b"Private Camera"));
+            for marker in [
+                b"Private Camera".as_slice(),
+                b"Hidden comment",
+                b"2020:02:01",
+                b"\x88\x25\0\x04",
+            ] {
+                assert!(!clean.bytes.windows(marker.len()).any(|s| s == marker));
+            }
+            let mut decoder = image::ImageReader::new(std::io::Cursor::new(&clean.bytes))
+                .with_guessed_format()
+                .unwrap()
+                .into_decoder()
+                .unwrap();
+            use image::ImageDecoder;
+            let exif = decoder.exif_metadata().unwrap().unwrap();
+            let orientation = display_exif(&exif).unwrap();
+            assert_eq!(orientation[18], 6);
+            assert_eq!(exif.strip_prefix(b"Exif\0\0").unwrap_or(&exif), orientation);
+            assert_eq!(
+                image::load_from_memory(source).unwrap(),
+                image::load_from_memory(&clean.bytes).unwrap()
+            );
+            assert_eq!(Payload::photo(&clean.bytes).unwrap(), clean);
+            for cut in [0, 8, 12, source.len() / 2, source.len() - 1] {
+                assert!(Payload::photo(&source[..cut]).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn animation_preserves_every_frame_and_delay() {
+        use image::{
+            codecs::{png::PngDecoder, webp::WebPDecoder},
+            AnimationDecoder,
+        };
+        fn frames(bytes: &[u8]) -> Vec<(image::Delay, image::RgbaImage)> {
+            let reader = std::io::Cursor::new(bytes);
+            let frames = if bytes.starts_with(PNG) {
+                PngDecoder::new(reader)
+                    .unwrap()
+                    .apng()
+                    .unwrap()
+                    .into_frames()
+            } else {
+                WebPDecoder::new(reader).unwrap().into_frames()
+            };
+            frames
+                .map(|frame| {
+                    let frame = frame.unwrap();
+                    (frame.delay(), frame.into_buffer())
+                })
+                .collect()
+        }
+        for source in [
+            include_bytes!("../tests/fixtures/moving.png").as_slice(),
+            include_bytes!("../tests/fixtures/moving.webp"),
+        ] {
+            let original = frames(source);
+            assert_eq!(original.len(), 2);
+            assert_eq!(original, frames(&Payload::photo(source).unwrap().bytes));
+        }
+    }
+
     #[test]
     fn jpeg_keeps_only_orientation_and_scan_data() {
         // Big-endian orientation 6, GPS pointer and private bytes.

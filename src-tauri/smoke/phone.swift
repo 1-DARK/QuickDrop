@@ -29,7 +29,7 @@ web.load(URLRequest(url:url))
 let script = """
 (()=>{
  const form=document.querySelector('form')
- if(!form)return false
+ if(!form || form.dataset.busy)return false
  if('\(code)' && !form.hidden){
    document.querySelector('#code').value='\(code)'
    form.requestSubmit()
@@ -38,7 +38,7 @@ let script = """
    const img = document.querySelector('img'), link = document.querySelector('a')
    return img.naturalWidth === 42 && img.naturalHeight === 25 && link.href === img.src && link.download === 'QuickDrop.png'
  }
- const expected = location.pathname !== '/' ? 'Keep this draft' : 'Hello 🍃\\n<plain text>'
+ const expected = location.pathname.length === 33 ? 'Keep this draft' : 'Hello 🍃\\n<plain text>'
  return document.querySelector('textarea').value === expected &&
  !document.querySelector('section').hidden && !location.hash &&
  document.documentElement.scrollWidth <= innerWidth
