@@ -2,6 +2,47 @@
 const $ = s => document.querySelector(s)
 const form = $('form'), message = $('p[role="status"]'), note = $('section textarea')
 
+function setupTheme() {
+  const toggle = $('#appearance'), options = $('#themes')
+  if (!toggle || !options) return // An older cached shell may not have a picker.
+  const system = matchMedia('(prefers-color-scheme: dark)')
+  const buttons = options.querySelectorAll('button[data-mode]')
+  let preference = 'system'
+  try {
+    const saved = localStorage.getItem('appearance')
+    if (saved === 'light' || saved === 'dark') preference = saved
+  } catch { /* Storage can be blocked in private browsing. */ }
+  function apply() {
+    document.documentElement.dataset.theme = preference === 'system'
+      ? (system.matches ? 'dark' : 'light') : preference
+    for (const button of buttons) {
+      button.setAttribute('aria-pressed', String(button.dataset.mode === preference))
+    }
+    toggle.setAttribute('aria-label', `Choose theme, currently ${preference}`)
+  }
+  function expand(open) {
+    options.hidden = !open
+    toggle.setAttribute('aria-expanded', String(open))
+    if (!open) toggle.focus({ preventScroll: true })
+  }
+  toggle.hidden = false
+  toggle.onclick = () => expand(options.hidden)
+  for (const button of buttons) {
+    button.onclick = () => {
+      preference = button.dataset.mode
+      try { localStorage.setItem('appearance', preference) } catch { /* Session only. */ }
+      apply()
+      expand(false)
+    }
+  }
+  document.addEventListener('keydown', event => {
+    if (!options.hidden && event.key === 'Escape') expand(false)
+  })
+  system.addEventListener('change', apply)
+  apply()
+}
+setupTheme()
+
 function destination() {
   const local = $('meta[name="local-key"]').content
   const upload = location.hash.startsWith('#send.')
@@ -56,12 +97,18 @@ async function ready(target) {
 
 function clearFiles() {
   const list = $('#files')
+  for (const media of list.querySelectorAll('video,audio')) {
+    media.pause()
+    URL.revokeObjectURL(media.src)
+    media.removeAttribute('src')
+    media.load()
+  }
   for (const a of list.querySelectorAll('a')) URL.revokeObjectURL(a.href)
   list.replaceChildren()
   list.hidden = true
 }
 
-// Downloads stay opaque. Supply the actual MIME type only to the OS share sheet.
+// Keep non-image downloads opaque; type only local media previews and OS attachments.
 const shareTypes = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
   gif: 'image/gif', heic: 'image/heic', heif: 'image/heif', pdf: 'application/pdf',
@@ -84,7 +131,7 @@ function addFileShare(link, blob) {
   group.setAttribute('aria-label', `Share ${name}`)
   const status = document.createElement('small')
   status.setAttribute('role', 'status')
-  const hint = 'Choose the app in your phone’s share menu. Available apps depend on the file type and size.'
+  const hint = 'Select the app in your phone’s share menu. Options vary by file.'
   status.textContent = hint
   const fallback = {
     WhatsApp: 'Download the file, then use Attach → Document in WhatsApp.',
@@ -94,7 +141,9 @@ function addFileShare(link, blob) {
   for (const [app, help] of Object.entries(fallback)) {
     const button = document.createElement('button')
     button.type = 'button'
-    button.textContent = app
+    const icon = $(`#${app.toLowerCase()} svg`)
+    if (icon) button.append(icon.cloneNode(true))
+    button.append(app)
     button.setAttribute('aria-label', `Share ${name} via ${app} using the phone share menu`)
     button.onclick = async () => {
       if (exited) return
@@ -118,7 +167,6 @@ function addFileShare(link, blob) {
     group.append(button)
   }
   group.append(status)
-  link.style.marginBottom = '8px'
   link.after(group)
 }
 
@@ -193,6 +241,61 @@ async function receiveParts(target, manifest, sender, phone) {
   return receipt
 }
 
+function fileSize(bytes) {
+  if (bytes < 1000) return `${bytes} B`
+  if (bytes < 1e6) return `${Math.ceil(bytes / 1000)} KB`
+  return `${(bytes / 1e6).toFixed(2)} MB`
+}
+
+function icon(id) {
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns, 'svg'), use = document.createElementNS(ns, 'use')
+  svg.setAttribute('aria-hidden', 'true')
+  use.setAttribute('href', '#' + id)
+  svg.append(use)
+  return svg
+}
+
+function fileInfo(name, ext, size) {
+  const row = document.createElement('div'), badge = document.createElement('span')
+  const label = document.createElement('div'), title = document.createElement('b'), info = document.createElement('small')
+  row.className = 'row'
+  badge.className = 'badge'
+  badge.append(icon('file'))
+  title.textContent = name
+  info.textContent = `${ext.toUpperCase()} · ${fileSize(size)}`
+  label.append(title, info)
+  row.append(badge, label)
+  return row
+}
+
+// Never embed active documents. Read only a small prefix of text, on demand.
+function addPreview(card, blob, ext) {
+  const type = shareTypes[ext]
+  if (type.startsWith('text/')) {
+    const details = document.createElement('details'), summary = document.createElement('summary')
+    summary.textContent = blob.size > 4096 ? 'Preview first 4 KB' : 'Preview text'
+    details.append(summary)
+    details.ontoggle = async () => {
+      if (!details.open || details.querySelector('pre')) return
+      const pre = document.createElement('pre')
+      details.append(pre)
+      try { pre.textContent = await blob.slice(0, 4096).text() }
+      catch { pre.textContent = 'Preview unavailable. Download to view.' }
+    }
+    card.append(details)
+  } else if (/^(audio|video)\//.test(type)) {
+    const media = document.createElement(type.split('/')[0])
+    if (!media.canPlayType(type)) return
+    media.controls = true
+    media.playsInline = true
+    media.preload = 'none'
+    media.onerror = () => { media.hidden = true }
+    media.src = URL.createObjectURL(blob.slice(0, blob.size, type))
+    card.append(media)
+  }
+}
+
 async function displayFiles(data, blobs = null) {
   const list = $('#files')
   let count = 0
@@ -205,20 +308,26 @@ async function displayFiles(data, blobs = null) {
       const photo = kind <= 4
       const blob = blobs ? blobs[count - 1] : new Blob([data.subarray(5, 5 + size)], { type: photo ? `image/${ext}` : 'application/octet-stream' })
       data = data.subarray(blobs ? 5 : 5 + size)
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(blob)
+      const card = document.createElement('article'), a = document.createElement('a')
+      const action = document.createElement('span')
       a.download = `QuickDrop-${count}.${ext}`
-      a.textContent = `Download ${count} · ${ext.toUpperCase()} · ${Math.ceil(size / 1024)} KiB`
-      a.style.cssText = 'display:block;margin:18px 0;padding:14px;background:#08765b;color:white;border-radius:12px'
-      list.append(a)
+      a.setAttribute('aria-label', `Download ${a.download}`)
+      action.className = 'action'
+      action.append(icon('download'), 'Download')
+      a.append(action)
+      card.append(fileInfo(a.download, ext, size))
+      list.append(card)
+      addPreview(card, blob, ext)
+      a.href = URL.createObjectURL(blob)
+      card.append(a)
       addFileShare(a, blob)
       if (photo && (!blobs || size <= chunkSize)) {
         const img = new Image()
         img.alt = `Photo ${count}`
-        img.style.cssText = 'display:block;width:100%;max-height:35vh;object-fit:contain;margin-bottom:10px'
         a.prepend(img)
         img.src = a.href
         await img.decode()
+        if (exited) throw Error()
       }
     }
     if (!count) throw Error()
@@ -232,6 +341,11 @@ async function display(kind, data) {
   if (kind === 5 && data.length <= 10 * 1048576 + 250) return displayFiles(data)
   if (kind === 1) {
     note.value = new TextDecoder('utf-8', { fatal: true }).decode(data)
+    const size = $('#note-size')
+    if (size) {
+      const count = Array.from(note.value).length
+      size.textContent = `${count.toLocaleString()} ${count === 1 ? 'character' : 'characters'}`
+    }
     $('#title').textContent = 'Your note'
     $('section').hidden = false
     return
@@ -245,7 +359,9 @@ async function display(kind, data) {
   if (exited) { URL.revokeObjectURL(url); return }
   const link = $('#photo a')
   link.href = url
-  link.download = 'QuickDrop.' + type.split('/')[1].replace('jpeg', 'jpg')
+  const ext = type.split('/')[1].replace('jpeg', 'jpg')
+  link.download = 'QuickDrop.' + ext
+  $('#photo').prepend(fileInfo(link.download, ext, blob.size))
   addFileShare(link, blob)
   $('#title').textContent = 'Your photo'
   $('#photo').hidden = false
@@ -336,6 +452,7 @@ function prepareUpload(target) {
     chooseFolder.onclick = () => folder.click()
     folder.onchange = () => { if (isFolder()) picker.value = ''; validate() }
   }
+  if ($('#formats')) $('#formats').textContent = Array.from(types.keys()).join(', ').toUpperCase()
   $('#title').textContent = 'Send to computer'
   $('#upload').hidden = false
   function validate() {
@@ -352,8 +469,8 @@ function prepareUpload(target) {
     send.disabled = !target.token || invalid || (!files.length && !text.value.trim())
     if (chooseFolder) chooseFolder.disabled = picker.disabled
     $('#phone-summary').textContent = files.length
-      ? `${files.length} selected · ${Math.ceil(size / 1024)} KiB` + (isFolder() && !invalid ? '\n' + files.map(f => f.webkitRelativePath).join('\n') : '')
-      : Array.from(types.keys()).join(', ').toUpperCase()
+      ? `${files.length} selected · ${fileSize(size)}` + (!invalid ? '\n' + files.map(f => f.webkitRelativePath || f.name).join('\n') : '')
+      : 'Up to 50 files · 1 GB total'
     message.textContent = tooLarge ? `This file type has a ${fileLimit(kind(tooLarge))} MB limit.` : invalid ? 'Choose 1–50 supported, non-empty files up to 1 GB total, including ZIP overhead.' : ''
   }
   picker.onchange = () => { if (folder && picker.files.length) folder.value = ''; validate() }
@@ -462,6 +579,8 @@ window.addEventListener('pagehide', () => {
   $('img').removeAttribute('src')
   $('#photo a').removeAttribute('href')
   $('#photo .file-share')?.remove()
+  $('#photo .row')?.remove()
+  if ($('#note-size')) $('#note-size').textContent = ''
   $('section').hidden = $('#photo').hidden = true
 })
 // Build the outgoing URL only on tap. Never include the transfer URL or code.
