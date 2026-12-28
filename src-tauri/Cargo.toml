@@ -9,7 +9,7 @@ tauri-build = "2"
 [dependencies]
 tauri = { version = "2", features = ["custom-protocol"] }
 serde = { version = "1", features = ["derive"] }
-rand = "0.9"
+rand = "0.10"
 crc32fast = "1"
 dryoc = { version = "2.1.2", default-features = false, features = ["std"] }
 base64 = "0.22"
