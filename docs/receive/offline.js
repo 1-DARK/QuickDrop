@@ -1,6 +1,6 @@
 // Cache only the public receiver shell. Never store a QR fragment, request,
 // claim, receipt, decrypted file, or response from a transfer endpoint.
-const cacheName = 'quickdrop-receiver-1'
+const cacheName = 'quickdrop-receiver-2'
 const shell = ['./', 'receiver.js', 'nacl-fast.min.js'].map(path => new URL(path, self.registration.scope).href)
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)))
