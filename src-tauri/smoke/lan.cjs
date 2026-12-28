@@ -44,6 +44,8 @@ const path = require('node:path')
       assert.deepEqual(actions, [])
       await page.click('#send')
       await page.waitForSelector('text=Received by computer')
+      await page.waitForSelector('p[role="status"]:visible')
+      assert.match(await page.textContent('p[role="status"]'), /Nothing was saved automatically/)
       assert.deepEqual(actions, ['/upload'])
       console.log('Encrypted LAN files received; phone verified the acknowledgement')
       return
