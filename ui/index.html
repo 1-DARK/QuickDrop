@@ -71,7 +71,7 @@
 <p>1. Connect your computer and phone to the same trusted Wi-Fi network.</p>
 <p>2. Type a note and choose <b>Save &amp; share</b>. <span id="clip-help" hidden>Or choose <b>Share clipboard</b> to send copied text without changing your note.</span> Keep QuickDrop open.</p>
 <p>3. Scan the QR code with your phone’s camera, or open the displayed address in your browser and enter the six digits.</p>
-<p>One phone can open the note within five minutes. Two wrong codes across all devices close the transfer. Wi-Fi encrypts the contents, but the phone page loads over HTTP. Use only trusted networks. Your note stays in memory until you clear it or quit.</p>
+<p>One phone can open the note within five minutes. Two wrong codes across all devices close the transfer. Wi-Fi requires a trusted HTTPS certificate configured on this computer. Never bypass a browser certificate warning. Your note stays in memory until you clear it or quit.</p>
 <button class="primary close">Got it</button>
 </dialog>
 <dialog id="preview">
@@ -92,7 +92,7 @@
 <dialog id="internet">
 <h2>Send to someone</h2>
 <p>Anyone with the link and your six-digit OTP can receive this once. Two wrong attempts close the link.</p>
-<p>Only the recipient’s browser can decrypt the transfer. GitHub Pages serves the receiver, and Cloudflare relays encrypted data. Keep QuickDrop open.</p>
+<p>By default, GitHub Pages serves the receiver and Cloudflare relays encrypted data. Direct HTTPS uses your own configured host instead. Keep QuickDrop open.</p>
 <button id="connect" class="primary">Create internet link</button>
 <button class="close">Cancel</button>
 </dialog>

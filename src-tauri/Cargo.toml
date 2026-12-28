@@ -1,6 +1,6 @@
 [package]
 name = "quickdrop"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 
 [build-dependencies]
@@ -11,16 +11,26 @@ tauri = { version = "2", features = ["custom-protocol"] }
 serde = { version = "1", features = ["derive"] }
 rand = "0.9"
 crc32fast = "1"
-crypto_box = "0.9.1"
+dryoc = { version = "2.1.2", default-features = false, features = ["std"] }
 base64 = "0.22"
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "zip"] }
 semver = "1"
 serde_json = "1"
 axum = "0.8"
+dirs = "7"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tower = { version = "0.5", features = ["util"] }
+zeroize = { version = "1", features = ["derive"] }
 tokio = {version="1",features=["net","time","rt-multi-thread"]}
 qrcode = {version="0.14",default-features=false,features=["svg"]}
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+rcgen = "0.14"
+tempfile = "3"
 minisign-verify = "0.3"
 
 [profile.dev]

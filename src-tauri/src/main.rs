@@ -15,9 +15,11 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::{net::TcpListener, sync::oneshot};
+use tokio::sync::oneshot;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 mod channel;
+mod network;
 mod photo;
 mod tunnel;
 const TTL: Duration = Duration::from_secs(300);
@@ -28,13 +30,15 @@ struct Current(
     Mutex<Vec<std::sync::Weak<Mutex<Transfer>>>>,
 );
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, ZeroizeOnDrop)]
 struct Payload {
+    #[zeroize(skip)]
     mime: &'static str,
     bytes: Vec<u8>,
 }
 struct Transfer {
     sender: Option<channel::Sender>,
+    receipt: Option<Zeroizing<[u8; channel::RECEIPT_LEN]>>,
     payload: Option<Payload>,
     code: String,
     token: Option<String>,
@@ -44,18 +48,33 @@ struct Transfer {
     tunnel: Option<tunnel::Tunnel>,
     stop: Option<oneshot::Sender<()>>,
 }
+impl Drop for Transfer {
+    fn drop(&mut self) {
+        self.clear_access();
+    }
+}
 impl Transfer {
+    fn clear_access(&mut self) {
+        self.code.zeroize();
+        self.token.zeroize();
+        self.sender = None;
+    }
     fn finish(&mut self, status: &'static str) {
         self.status = status;
-        self.sender = None;
+        self.clear_access();
+        self.receipt = None;
         self.payload = None;
         if let Some(tx) = self.stop.take() {
             let _ = tx.send(());
         }
     }
     fn expire(&mut self) {
-        if self.payload.is_some() && Instant::now() >= self.end {
-            self.finish("expired")
+        if Instant::now() >= self.end {
+            if self.payload.is_some() {
+                self.finish("expired");
+            } else if self.receipt.is_some() {
+                self.finish("unconfirmed");
+            }
         }
     }
     fn claim(&mut self, key: &str) -> Result<Payload, StatusCode> {
@@ -72,12 +91,14 @@ impl Transfer {
             return Err(StatusCode::FORBIDDEN);
         }
         let note = self.payload.take().unwrap();
-        self.finish("opened");
+        self.clear_access();
+        self.status = "claimed";
+        self.end = Instant::now() + Duration::from_secs(90);
         Ok(note)
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ZeroizeOnDrop)]
 struct Ticket {
     #[serde(skip)]
     public_key: String,
@@ -110,8 +131,29 @@ fn encrypted_claim(shared: &Shared, packet: &[u8]) -> Result<Vec<u8>, (StatusCod
     let payload = transfer
         .claim(&key)
         .map_err(|status| (status, transfer.attempts.to_string().into_bytes()))?;
+    let receipt = Zeroizing::new(rand::random::<[u8; channel::RECEIPT_LEN]>());
+    transfer.receipt = Some(receipt.clone());
     drop(transfer);
-    channel::reply(&channel, payload).ok_or((StatusCode::INTERNAL_SERVER_ERROR, vec![]))
+    channel::reply(&channel, payload, &receipt).ok_or((StatusCode::INTERNAL_SERVER_ERROR, vec![]))
+}
+
+async fn acknowledge(
+    State(shared): State<Shared>,
+    proof: Bytes,
+) -> impl axum::response::IntoResponse {
+    let mut transfer = shared.lock().unwrap();
+    transfer.expire();
+    let status = if transfer
+        .receipt
+        .as_ref()
+        .is_some_and(|r| r.as_slice() == proof.as_ref())
+    {
+        transfer.finish("delivered");
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::GONE
+    };
+    ([(header::CACHE_CONTROL, "no-store")], status)
 }
 
 async fn receive(State(shared): State<Shared>, packet: Bytes) -> impl axum::response::IntoResponse {
@@ -119,10 +161,6 @@ async fn receive(State(shared): State<Shared>, packet: Bytes) -> impl axum::resp
         (header::CONTENT_TYPE, "application/octet-stream"),
         (header::CACHE_CONTROL, "no-store"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (
-            header::ACCESS_CONTROL_ALLOW_ORIGIN,
-            "https://1-dark.github.io",
-        ),
     ];
     (headers, encrypted_claim(&shared, &packet))
 }
@@ -160,31 +198,29 @@ async fn start_payload(
     ip: Ipv4Addr,
     recipient: bool,
 ) -> Result<Ticket, String> {
-    let listener = TcpListener::bind((ip, 0))
-        .await
-        .map_err(|_| "Couldn’t open a local port. Check your network settings.")?;
-    let url = format!(
-        "http://{}",
-        listener.local_addr().map_err(|e| e.to_string())?
-    );
+    let endpoint = network::bind(ip, recipient).await?;
+    let direct = endpoint.tls.is_some();
+    let url = &endpoint.origin;
     let path = if recipient {
         format!("/{:032x}", rand::random::<u128>())
     } else {
-        String::new()
+        // Knowing only the LAN IP and port must not let a bystander exhaust the OTP attempts.
+        format!("/{:016x}", rand::random::<u64>())
     };
     let url = format!("{url}{path}");
     let sender = channel::Sender::new();
     let public_key = sender.public();
     let token = (!recipient).then(|| format!("{:032x}", rand::random::<u128>()));
-    let link = match &token {
-        Some(value) => format!("{url}/#v1.{public_key}.{value}"),
-        None => format!("{url}/"),
-    };
+    let link = Zeroizing::new(match &token {
+        Some(value) => format!("{url}#v2.{public_key}.{value}"),
+        None => url.clone(),
+    });
     let code = format!("{:06}", rand::random_range(0..1_000_000));
     let qr = qr_svg(&link)?;
     let (tx, rx) = oneshot::channel();
     let shared = Arc::new(Mutex::new(Transfer {
         sender: Some(sender),
+        receipt: None,
         payload: Some(payload),
         code: code.clone(),
         token,
@@ -199,11 +235,21 @@ async fn start_payload(
     }
     let mut app = Router::new()
         .route(&format!("{path}/claim"), post(receive))
+        .route(&format!("{path}/receipt"), post(acknowledge))
+        .route(
+            &format!("{path}/ready"),
+            get(|| async {
+                (
+                    [(header::CACHE_CONTROL, "no-store")],
+                    StatusCode::NO_CONTENT,
+                )
+            }),
+        )
         .layer(axum::extract::DefaultBodyLimit::max(128))
         .with_state(shared.clone());
-    // The relay must never supply the internet receiver's JavaScript. Local
-    // transfers serve the same assets directly so they work without internet.
-    if !recipient || cfg!(feature = "smoke") {
+    // Direct HTTPS connections use the receiver built into this app. Never
+    // serve executable code through the optional Cloudflare relay.
+    if direct || !recipient || cfg!(feature = "smoke") {
         let page = include_str!("../../docs/receive/index.html").replace(
             "name=\"local-key\" content=\"\"",
             &format!("name=\"local-key\" content=\"{public_key}\""),
@@ -221,29 +267,40 @@ async fn start_payload(
         let receiver = include_str!("../../docs/receive/receiver.js");
         let index = get(move || async move { ([(header::CACHE_CONTROL, "no-store")], Html(page)) });
         app = app
-            .route(if recipient { &path } else { "/" }, index)
+            .route(&path, index)
             .route(
                 "/nacl-fast.min.js",
                 get(move || async move { script(nacl) }),
             )
             .route("/receiver.js", get(move || async move { script(receiver) }));
+    } else {
+        // No cross-origin access for the self-hosted and Wi-Fi receivers.
+        app = app.layer(axum::middleware::map_response(
+            |mut response: axum::response::Response| async move {
+                response.headers_mut().insert(
+                    header::ACCESS_CONTROL_ALLOW_ORIGIN,
+                    axum::http::HeaderValue::from_static("https://1-dark.github.io"),
+                );
+                response
+            },
+        ));
     }
     tokio::spawn(async move {
         let owner = shared.clone();
         let shutdown = async move {
-            let _ = tokio::time::timeout(TTL, rx).await;
-            shared.lock().unwrap().expire();
+            let mut rx = rx;
+            loop {
+                tokio::select! {
+                    _ = &mut rx => break,
+                    _ = tokio::time::sleep(Duration::from_secs(1)) => shared.lock().unwrap().expire(),
+                }
+            }
             let mut t = shared.lock().unwrap();
-            if !matches!(t.status, "opened" | "locked") {
+            if !matches!(t.status, "delivered" | "locked") {
                 t.tunnel.take();
             }
         };
-        let server = async {
-            let _ = axum::serve(listener, app)
-                .with_graceful_shutdown(shutdown)
-                .await;
-        };
-        let _ = tokio::time::timeout(TTL + Duration::from_secs(90), server).await;
+        network::serve(endpoint, app, shutdown).await;
         // Drain the response first, then allow the local proxy to flush it.
         if owner.lock().unwrap().tunnel.is_some() {
             tokio::time::sleep(Duration::from_secs(2)).await;
@@ -292,7 +349,7 @@ fn interface(recipient: bool) -> Result<Ipv4Addr, String> {
     }
 }
 async fn deliver(state: &Current, ticket: Ticket, recipient: bool) -> Result<Ticket, String> {
-    if !recipient || cfg!(feature = "smoke") {
+    if !recipient || ticket.url.starts_with("https://") || cfg!(feature = "smoke") {
         return Ok(ticket);
     }
     let owner = state
@@ -489,12 +546,15 @@ mod tests {
             let boundary = data.windows(4).position(|b| b == b"\r\n\r\n").unwrap() + 4;
             let headers = String::from_utf8_lossy(&data[..boundary]);
             assert!(headers.contains("application/octet-stream"));
-            assert!(headers.contains("access-control-allow-origin: https://1-dark.github.io"));
+            assert_eq!(
+                headers.contains("access-control-allow-origin: https://1-dark.github.io"),
+                path.len() == 33 && !cfg!(feature = "smoke")
+            );
             let sealed = &data[boundary..];
             let plain = channel::test_open(&phone, sealed).unwrap();
-            assert_eq!(plain[0], 1);
-            assert!(!sealed.windows(plain.len() - 1).any(|w| w == &plain[1..]));
-            return String::from_utf8(plain[1..].to_vec()).unwrap();
+            assert_eq!(plain[0], 0x11);
+            assert!(!sealed.windows(plain.len() - 33).any(|w| w == &plain[33..]));
+            return String::from_utf8(plain[33..].to_vec()).unwrap();
         }
         String::from_utf8(data).unwrap()
     }
@@ -536,6 +596,31 @@ mod tests {
             let token = active().lock().unwrap().token.clone().unwrap();
             let data = request(&ticket, Some(&ticket.code));
             assert_eq!(data, note);
+            let transfer = active();
+            {
+                let t = transfer.lock().unwrap();
+                assert_eq!(t.status, "claimed");
+                assert!(
+                    t.code.is_empty()
+                        && t.token.is_none()
+                        && t.sender.is_none()
+                        && t.payload.is_none()
+                );
+            }
+            let _ = acknowledge(State(transfer.clone()), Bytes::from_static(b"bad")).await;
+            assert_eq!(transfer.lock().unwrap().status, "claimed");
+            let proof = Bytes::copy_from_slice(
+                transfer
+                    .lock()
+                    .unwrap()
+                    .receipt
+                    .as_ref()
+                    .unwrap()
+                    .as_slice(),
+            );
+            let _ = acknowledge(State(transfer.clone()), proof).await;
+            assert_eq!(transfer.lock().unwrap().status, "delivered");
+            assert!(transfer.lock().unwrap().receipt.is_none());
             assert_eq!(
                 active().lock().unwrap().claim(&token),
                 Err(StatusCode::GONE)
@@ -543,6 +628,14 @@ mod tests {
             let ticket = new().await.unwrap();
             let token = active().lock().unwrap().token.clone().unwrap();
             assert!(request(&ticket, Some(&token)).ends_with(note));
+            {
+                let t = active();
+                let mut t = t.lock().unwrap();
+                t.end = Instant::now();
+                t.expire();
+                assert_eq!(t.status, "unconfirmed");
+                assert!(t.receipt.is_none());
+            }
             assert_eq!(
                 active().lock().unwrap().claim(&ticket.code),
                 Err(StatusCode::GONE)

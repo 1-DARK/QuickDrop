@@ -13,7 +13,10 @@ const macVersion = execFileSync('plutil', ['-extract', 'CFBundleShortVersionStri
 if (macVersion !== version || !read('packaging/windows.nsi').includes(`VIProductVersion "${version}.0"`)) {
   throw Error('Installer version mismatch')
 }
-execFileSync('./packaging/verify.sh', { stdio: 'inherit' })
+// A valid updater signature must never turn an unsigned dev build into a release.
+execFileSync('./packaging/verify.sh', {
+  stdio: 'inherit', env: { ...process.env, QUICKDROP_RELEASE: '1' }
+})
 const mac = 'QuickDrop.app.tar.gz'
 execFileSync('tar', ['-czf', `dist/${mac}`, 'QuickDrop.app'], {
   env: { ...process.env, COPYFILE_DISABLE: '1' }

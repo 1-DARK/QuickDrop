@@ -110,21 +110,24 @@ function update() {
 editor.oninput = update
 $('#clear').onclick = () => {
   editor.focus()
-  editor.select()
-  if (!document.execCommand('delete')) editor.value = ''
+  // Avoid leaving the previous draft in the editor's undo stack.
+  editor.value = ''
   update()
 }
 $('#help').onclick = () => $('#info').showModal()
 document.querySelectorAll('.close').forEach(button => {
   button.onclick = () => button.closest('dialog').close()
 })
-ticket.onclose = () => {
-  clearInterval(poll)
-  invoke('cancel')
+function clearTicket() {
   $('#ticket img').removeAttribute('src')
   $('#ticket strong').textContent = ''
   $('#link').value = ''
   $('#url').textContent = ''
+}
+ticket.onclose = () => {
+  clearInterval(poll)
+  invoke('cancel')
+  clearTicket()
   editor.focus()
 }
 async function refresh() {
@@ -134,11 +137,18 @@ async function refresh() {
     $('#timer').textContent = `Single use · ${tries} · Expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
     return
   }
-  clearInterval(poll)
   $('#ticket section').hidden = true
-  $('#ticket h2').textContent = state === 'opened' ? (ticket.dataset.kind === 'photo' ? 'Photo claimed' : 'Note opened') : 'Sharing stopped'
+  clearTicket()
+  if (state === 'claimed') {
+    $('#ticket h2').textContent = 'Transfer claimed'
+    $('#timer').textContent = 'Waiting for the receiving browser to confirm delivery…'
+    return
+  }
+  clearInterval(poll)
+  $('#ticket h2').textContent = state === 'delivered' ? (ticket.dataset.kind === 'photo' ? 'Photo delivered' : 'Note delivered') : 'Sharing stopped'
   $('#timer').textContent = {
-    opened: 'The code has been used and is now inactive.',
+    delivered: 'The receiving browser confirmed delivery. The link is now inactive.',
+    unconfirmed: 'Delivery not confirmed. The link was used. Check with the recipient before sharing again.',
     expired: 'Time’s up. Save again for a new code.',
     locked: 'Two incorrect attempts closed this transfer. Share again for a new code.'
   }[state] || 'Save again for a new code.'
@@ -284,12 +294,14 @@ preview.onclose = () => {
   URL.revokeObjectURL(selectedImage.src)
   selectedImage.removeAttribute('src')
   fileInput.value = ''
+  $('#filename').textContent = ''
 }
 sendPhoto.onclick = async () => {
   const file = fileInput.files[0]
   sendPhoto.disabled = true
+  let bytes
   try {
-    const bytes = await file.arrayBuffer()
+    bytes = await file.arrayBuffer()
     if (!preview.open) return
     if (recipient && !await confirmInternet()) {
       sendPhoto.disabled = false
@@ -315,5 +327,7 @@ sendPhoto.onclick = async () => {
       preview.close()
       photoError(error)
     }
+  } finally {
+    if (bytes?.byteLength) new Uint8Array(bytes).fill(0)
   }
 }

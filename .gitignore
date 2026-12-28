@@ -2,4 +2,12 @@
 .DS_Store
 /QuickDrop.app/
 /dist/
+*.key
+*.p8
+*.pfx
+*.p12
+*.pem
+.env
+.env.*
+network.json
 /src-tauri/gen/
