@@ -1,6 +1,6 @@
 'use strict'
 const $ = s => document.querySelector(s)
-const form = $('form'), message = $('p'), note = $('textarea')
+const form = $('form'), message = $('p[role="status"]'), note = $('section textarea')
 
 function destination() {
   const local = $('meta[name="local-key"]').content
