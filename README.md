@@ -18,12 +18,12 @@
   <a href="#install">Install</a> · <a href="#first-transfer">Send to phone</a> · <a href="#receive-from-phone-v017">Receive from phone</a> · <a href="#file-types-and-privacy">File limits</a> · <a href="#privacy">Privacy</a> · <a href="#development">Development</a>
 </p>
 
-## What’s new in [v0.1.9](https://github.com/1-DARK/QuickDrop/releases/tag/v0.1.9)
+## What’s new in [v0.1.10](https://github.com/1-DARK/QuickDrop/releases/tag/v0.1.10)
 
-- Send **up to 50 files** in one transfer: **1 GB on Wi-Fi** or **100 MB over the internet**. One-time links expire in **15 minutes**.
-- Transfer videos, audio, GIFs, HEIC photos, archives, APKs, EXEs and [folders as ZIP files](#file-types-and-privacy).
-- Track large transfers with a progress bar, speed and estimated time remaining.
-- Share received files from your phone using **WhatsApp**, **Email** or **X** through the phone’s share menu. Available apps depend on the file type and size.
+- The phone receiver now has separate file cards, larger download and copy buttons, and icons for **WhatsApp**, **Email** and **X**.
+- Tap the half-circle next to **Encrypted** to choose **Light**, **Dark** or **System**. Your phone browser remembers the setting when local storage is available.
+- Preview supported audio and video in the browser, or expand a text file to read its first 4 KB. Downloads remain available.
+- Scan-only Wi-Fi screens now show the expiry timer without an OTP counter. Code-protected transfers still close after two incorrect attempts.
 
 ## Choose a transfer mode
 
@@ -43,7 +43,7 @@ For Wi-Fi transfers, the phone needs internet on its first visit to load the [br
 | macOS · Apple Silicon | [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg) | Quit any running copy, open the disk image, and drag **QuickDrop** into **Applications**. |
 | Windows · x64 | [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe) | Run the installer for your user account, then open **QuickDrop** from Start. Requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 
-**Community builds, including v0.1.9:** The Mac app is ad-hoc signed, not Apple notarized. The Windows installer has no publisher signature. Gatekeeper or SmartScreen may warn or block installation. In-app updates on both platforms still require a valid QuickDrop signature. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
+**Community builds, including v0.1.10:** The Mac app is ad-hoc signed, not Apple notarized. The Windows installer has no publisher signature. Gatekeeper or SmartScreen may warn or block installation. In-app updates on both platforms still require a valid QuickDrop signature. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
 
 ### Updates
 
@@ -144,7 +144,7 @@ The QR fragment contains a private IPv4 endpoint, sender public key and one-time
 
 On macOS, closing the window stops sharing and hides QuickDrop. Your draft stays in memory until you clear it or quit. **Share clipboard** reads plain text only when clicked, up to 64 KiB of UTF-8 text. The 512-byte limit still applies in Offline QR mode.
 
-Choose **Light**, **Dark**, or **System** in the header. QuickDrop remembers your choice locally, while the phone page follows the phone’s theme.
+Choose **Light**, **Dark**, or **System** in the desktop header. On your phone, tap the half-circle icon next to **Encrypted** for the same options. **System** follows the device’s appearance. The app and phone browser remember their choices separately when local storage is available.
 
 ## Privacy
 
