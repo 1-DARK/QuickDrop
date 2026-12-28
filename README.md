@@ -25,7 +25,7 @@
 | macOS · Apple Silicon | [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg) | Quit any running copy, open the disk image, and drag **QuickDrop** into **Applications**. |
 | Windows · x64 | [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe) | Run the installer for your user account, then open **QuickDrop** from Start. Requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 
-Through v0.1.4 the Mac app is ad-hoc signed and not notarized by Apple, and the Windows installer is unsigned. The v0.1.5 release workflow requires platform publisher signatures and Apple notarization before publication. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
+**Community builds (including v0.1.5):** The Mac app is ad-hoc signed, not Apple notarized. The Windows installer has no publisher signature. Gatekeeper or SmartScreen may warn or block installation. In-app updates on both platforms still require a valid QuickDrop signature. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
 
 ### Updates
 
@@ -57,7 +57,7 @@ If you’re on v0.1.0 or v0.1.1, install v0.1.2 or newer once using the download
 
 ### Local HTTPS setup
 
-**v0.1.5 development builds:** QuickDrop no longer serves the phone page over plain HTTP on the LAN. The phone must trust a certificate for the actual address. Local HTTP is limited to loopback tests and the local connection to the tunnel helper. Never click through a certificate warning.
+**Starting with v0.1.5:** QuickDrop no longer serves the phone page over plain HTTP on the LAN. The phone must trust a certificate for the actual address. Local HTTP is limited to loopback tests and the local connection to the tunnel helper. Never click through a certificate warning.
 
 1. Choose a DNS name you control that resolves on your Wi-Fi to the desktop’s private IPv4 address. Obtain a matching TLS certificate from a trusted CA (for example, using DNS validation). Alternatively, use a managed private CA already trusted by the phone and a certificate with the desktop IP in its subject alternative names.
 2. Create `~/Library/Application Support/app.quickdrop.notepad/` on macOS or `%APPDATA%\\app.quickdrop.notepad\\` on Windows. Put the PEM chain (leaf first) in `wifi-chain.pem` and matching unencrypted PEM private key in `wifi-key.pem`. Restrict key access to your account (`chmod 600` on macOS). Do not distribute the key or use your CA’s private key.
@@ -168,7 +168,9 @@ For Windows packaging, install the `x86_64-pc-windows-gnu` Rust target, MinGW-w6
 
 **Publisher signing:** [sign-platforms.sh](packaging/sign-platforms.sh) uses separate release environment secrets. Supply `MAC_CERT_P12_B64`, `MAC_CERT_PASSWORD`, `MAC_SIGN_IDENTITY` (full `Developer ID Application: …` name), `APPLE_API_KEY_P8_B64`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID` (team App Store Connect key), and `WIN_CERT_PFX_B64`, `WIN_CERT_PASSWORD` (trusted Authenticode certificate including its chain). `_B64` values are base64-encoded files, not paths. Never commit or paste private keys into issues. Hardware-backed or managed Windows credentials require a compatible signing provider instead of the PFX step. Local development builds are not publisher-signed. The workflow blocks publication on missing credentials, invalid signatures or failed notarization.
 
-**To publish:**
+**Community releases (local only):** Use a clean checkout of the exact `main` commit that passed CI. Verify that the live receiver matches `docs/receive/`, build both installers on Apple Silicon, then explicitly run `node packaging/sign-updates.mjs --community`. This verifies packaging, generates checksums, signs both updater artifacts and tests the signed manifest without requiring platform certificates. Never fall back automatically after a publisher signing error. Publish the five assets listed in the release workflow as a GitHub Release targeting that exact commit. Label the release **Community build** and disclose the missing publisher signatures and notarization. The GitHub Actions publisher workflow remains strict.
+
+**To publish a publisher-signed release:**
 
 1. Update `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `package-mac.sh` and `packaging/windows.nsi` together. Merge the changes into `main`.
 2. Open **Actions → Release → Run workflow**. Select `main` and enter the version without `v` (for example, `0.1.2`). Do not create the tag first.
