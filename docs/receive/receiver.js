@@ -8,9 +8,8 @@ function destination() {
   history.replaceState(null, '', location.pathname)
   if (location.protocol !== 'https:' && location.hostname !== '127.0.0.1') throw Error()
   if (local) {
-    // The v1 desktop on the receiver branch serves its local test page at /.
-    // v2 always uses a random path; a fragment cannot downgrade the protocol.
-    const v2 = location.pathname !== '/'
+    // Only the desktop declares its protocol. Neither path nor fragment selects it.
+    const v2 = $('meta[name="local-key"]').dataset.protocol === '2'
     const scan = /^v([12])\.([\w-]{43})\.([a-f0-9]{32})$/.exec(hash)
     if (hash && (scan?.[2] !== local || scan[1] !== (v2 ? '2' : '1'))) throw Error()
     return { base: location.pathname.replace(/\/$/, ''), key: local, token: scan?.[3], v2 }
