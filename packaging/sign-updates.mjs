@@ -1,5 +1,5 @@
 // Run after packaging both platforms on an Apple Silicon Mac.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -13,9 +13,18 @@ const macVersion = execFileSync('plutil', ['-extract', 'CFBundleShortVersionStri
 if (macVersion !== version || !read('packaging/windows.nsi').includes(`VIProductVersion "${version}.0"`)) {
   throw Error('Installer version mismatch')
 }
-// A valid updater signature must never turn an unsigned dev build into a release.
+// Community builds require explicit opt-in; never fall back on signing failure.
+const args = process.argv.slice(2)
+const community = args.length === 1 && args[0] === '--community'
+if (args.length && !community) throw Error('Usage: node packaging/sign-updates.mjs [--community]')
+if (community) {
+  if (process.env.QUICKDROP_RELEASE === '1' || process.env.GITHUB_ACTIONS) throw Error('Publisher release requires platform signatures')
+  const details = spawnSync('codesign', ['-dv', '--verbose=2', 'QuickDrop.app'], { encoding: 'utf8' })
+  if (details.status !== 0 || !/^Signature=adhoc$/m.test(details.stderr)) throw Error('Expected an ad-hoc signed community build')
+  console.warn('Community build: ad-hoc macOS, no Windows publisher signature. Updater signatures remain mandatory.')
+}
 execFileSync('./packaging/verify.sh', {
-  stdio: 'inherit', env: { ...process.env, QUICKDROP_RELEASE: '1' }
+  stdio: 'inherit', env: { ...process.env, QUICKDROP_RELEASE: community ? '0' : '1' }
 })
 const mac = 'QuickDrop.app.tar.gz'
 execFileSync('tar', ['-czf', `dist/${mac}`, 'QuickDrop.app'], {
