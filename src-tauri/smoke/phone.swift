@@ -5,7 +5,9 @@ import CoreImage
 let app = NSApplication.shared
 let web = WKWebView(frame: NSRect(x:0,y:0,width:375,height:667))
 let input = FileHandle.standardInput.readDataToEndOfFile()
-let raw = String(data:input,encoding:.utf8)!
+let request = String(data:input,encoding:.utf8)!
+let large = request.hasPrefix("large:")
+let raw = large ? String(request.dropFirst(6)) : request
 var link = raw
 var code = ""
 if raw.hasPrefix("http://127.0.0.1:") {
@@ -34,9 +36,16 @@ let script = """
  if(!document.querySelector('#upload').hidden) {
    if(!window.sent){
      window.sent=true
-     const input=document.querySelector('#phone-note')
-     input.value='From phone 🍃 <text>'
-     input.dispatchEvent(new Event('input'))
+     if (\(large)) {
+       const files = new DataTransfer(), picker = document.querySelector('#phone-files')
+       files.items.add(new File(['....ftypisom', new Uint8Array(3 * 1048576)], 'clip.mp4'))
+       picker.files = files.files
+       picker.dispatchEvent(new Event('change'))
+     } else {
+       const input=document.querySelector('#phone-note')
+       input.value='From phone 🍃 <text>'
+       input.dispatchEvent(new Event('input'))
+     }
      document.querySelector('#send').click()
    }
    return false
@@ -45,14 +54,32 @@ let script = """
    document.querySelector('#code').value='\(code)'
    form.requestSubmit()
  }
+ function shareOptions(link) {
+   const group = link.nextElementSibling
+   if (!group?.classList.contains('file-share')) return false
+   const buttons = [...group.querySelectorAll('button')]
+   if (buttons.map(b => b.textContent).join(',') !== 'WhatsApp,Email,X') return false
+   // Test the actual attachment without sending it to a third-party app.
+   let payload
+   Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true})
+   Object.defineProperty(navigator,'share',{configurable:true,value:data=>{payload=data}})
+   buttons[0].click()
+   const file = payload?.files?.[0]
+   return file instanceof File && file.name === link.download && file.size > 0 && file.type &&
+     payload.files.length === 1 && Object.keys(payload).join(',') === 'files'
+ }
  if (!document.querySelector('#files').hidden) {
    const files = [...document.querySelectorAll('#files a')]
-   return files.map(a => a.download).join(',') === 'QuickDrop-1.png,QuickDrop-2.png,QuickDrop-3.pdf,QuickDrop-4.txt' &&
+   if (!files.every(shareOptions)) return false
+   if (files.length === 1) return files[0].download === 'QuickDrop-1.zip' && files[0].href.startsWith('blob:')
+   const expected = ['png','png','pdf','txt','gif','heic','mp4','mp3','apk','rar']
+   return files.length === expected.length && files.every((a,i) => a.download === `QuickDrop-${i+1}.${expected[i]}`) &&
+     files[6].textContent.includes('3073 KiB') &&
      files.every(a => a.href.startsWith('blob:')) && files.slice(0,2).every(a => a.querySelector('img').naturalWidth === 42)
  }
  if (!document.querySelector('#photo').hidden) {
    const img = document.querySelector('img'), link = document.querySelector('a')
-   return img.naturalWidth === 42 && img.naturalHeight === 25 && link.href === img.src && link.download === 'QuickDrop.png'
+   return img.naturalWidth === 42 && img.naturalHeight === 25 && link.href === img.src && link.download === 'QuickDrop.png' && shareOptions(link)
  }
  const expected = location.pathname.length === 33 ? 'Keep this draft' : 'Hello 🍃\\n<plain text>'
  return document.querySelector('textarea').value === expected &&
@@ -66,5 +93,5 @@ Timer.scheduledTimer(withTimeInterval:0.2,repeats:true){_ in
  if result as? Bool == true {print("Phone content verified");exit(0)}
  }
 }
-DispatchQueue.main.asyncAfter(deadline:.now()+10){print("Phone test timed out");exit(1)}
+DispatchQueue.main.asyncAfter(deadline:.now()+25){print("Phone test timed out");exit(1)}
 app.run()

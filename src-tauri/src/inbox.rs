@@ -9,7 +9,7 @@ use std::{
 };
 use tokio::sync::Semaphore;
 
-const MAX_PACKET: usize = 10 * 1024 * 1024 + 10 * 5 + 34 + 32 + 24 + 16;
+const MAX_PACKET: usize = files::MAX + files::LIMIT * 5 + 34 + 32 + 24 + 16;
 const TEXT: &str = "text/plain; charset=utf-8";
 
 #[cfg(test)]
@@ -61,6 +61,15 @@ fn accept(shared: &Shared, packet: &[u8]) -> Result<Vec<u8>, StatusCode> {
     let token = std::str::from_utf8(&clear[1..33]).map_err(|_| StatusCode::BAD_REQUEST)?;
     transfer.authorize(token)?;
     let data = &clear[34..];
+    let mut large = None;
+    let peer: [u8; 32] = packet[..32].try_into().unwrap();
+    if transfer
+        .upload
+        .as_ref()
+        .is_some_and(|stage| stage.peer != peer || clear[33] != 3)
+    {
+        return Err(StatusCode::CONFLICT);
+    }
     let payload = match clear[33] {
         1 if data.len() <= 65536
             && std::str::from_utf8(data)
@@ -72,6 +81,30 @@ fn accept(shared: &Shared, packet: &[u8]) -> Result<Vec<u8>, StatusCode> {
             }
         }
         2 => files::prepare(data).map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?,
+        3 => {
+            let mut stage = transfer
+                .upload
+                .take()
+                .unwrap_or_else(|| stream::Stage::new(peer, false));
+            match stage.push(data) {
+                Ok(false) => {
+                    transfer.upload = Some(stage);
+                    return Ok(proof);
+                }
+                Ok(true) => {
+                    large = Some(
+                        stage
+                            .finish()
+                            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?,
+                    )
+                }
+                Err(_) => return Err(StatusCode::UNPROCESSABLE_ENTITY),
+            }
+            Payload {
+                mime: files::BATCH,
+                bytes: Vec::new(),
+            }
+        }
         _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
     };
     transfer.expire();
@@ -81,6 +114,7 @@ fn accept(shared: &Shared, packet: &[u8]) -> Result<Vec<u8>, StatusCode> {
     // Close the listener and forget the key *before* making the result available.
     transfer.finish("received");
     transfer.payload = Some(payload);
+    transfer.large = large;
     transfer.end = Instant::now() + TTL;
     Ok(proof)
 }
@@ -105,11 +139,9 @@ fn entries(payload: &Payload) -> Result<Vec<(&'static str, &[u8])>, &'static str
                 let (head, tail) = rest
                     .split_first_chunk::<5>()
                     .ok_or("Invalid file header.")?;
-                let ext = [
-                    "jpg", "png", "webp", "pdf", "txt", "csv", "md", "docx", "xlsx", "pptx",
-                ]
-                .get(head[0].checked_sub(2).ok_or("Invalid type.")? as usize)
-                .ok_or("Invalid type.")?;
+                let ext = files::EXTENSIONS
+                    .get(head[0].checked_sub(2).ok_or("Invalid type.")? as usize)
+                    .ok_or("Invalid type.")?;
                 let len = u32::from_be_bytes(head[1..].try_into().unwrap()) as usize;
                 let (bytes, next) = tail.split_at_checked(len).ok_or("Invalid file size.")?;
                 result.push((*ext, bytes));
@@ -144,7 +176,14 @@ pub(super) fn review_phone(state: tauri::State<Current>) -> Result<Review, &'sta
         .ok_or("Sharing cancelled.")?
         .lock()
         .unwrap();
-    let payload = pending(&mut transfer)?;
+    pending(&mut transfer)?;
+    if let Some(batch) = &transfer.large {
+        return Ok(Review {
+            note: None,
+            files: batch.files.iter().map(|f| (f.ext(), f.len)).collect(),
+        });
+    }
+    let payload = transfer.payload.as_ref().unwrap();
     if payload.mime == TEXT {
         return Ok(Review {
             note: Some(String::from_utf8(payload.bytes.clone()).map_err(|_| "Invalid text.")?),
@@ -162,6 +201,16 @@ pub(super) fn review_phone(state: tauri::State<Current>) -> Result<Review, &'sta
 
 fn save_to(root: &Path, payload: &Payload) -> Result<PathBuf, &'static str> {
     let files = entries(payload)?;
+    save_files(root, files.iter().map(|(ext, _)| *ext), |i, file| {
+        file.write_all(files[i].1)
+    })
+}
+
+fn save_files(
+    root: &Path,
+    extensions: impl Iterator<Item = &'static str>,
+    mut copy: impl FnMut(usize, &mut fs::File) -> std::io::Result<()>,
+) -> Result<PathBuf, &'static str> {
     let folder = root.join(format!("QuickDrop-{:016x}", rand::random::<u64>()));
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
@@ -173,7 +222,7 @@ fn save_to(root: &Path, payload: &Payload) -> Result<PathBuf, &'static str> {
         .create(&folder)
         .map_err(|_| "Cannot create a folder in Downloads.")?;
     let mut created = Vec::new();
-    for (i, (ext, data)) in files.iter().enumerate() {
+    for (i, ext) in extensions.enumerate() {
         let path = folder.join(format!("QuickDrop-{}.{}", i + 1, ext));
         let result = fs::OpenOptions::new()
             .write(true)
@@ -181,7 +230,7 @@ fn save_to(root: &Path, payload: &Payload) -> Result<PathBuf, &'static str> {
             .open(&path)
             .and_then(|mut file| {
                 created.push(path);
-                file.write_all(data)?;
+                copy(i, &mut file)?;
                 file.sync_all()
             });
         if result.is_err() {
@@ -204,7 +253,24 @@ pub(super) async fn save_phone(state: tauri::State<'_, Current>) -> Result<Strin
         .lock()
         .unwrap();
     let dir = dirs::download_dir().ok_or("Downloads is unavailable.")?;
-    let path = save_to(&dir, pending(&mut transfer)?)?;
+    let path = save_pending(&dir, &mut transfer)?;
     transfer.finish("saved");
     Ok(path.display().to_string())
+}
+
+fn save_pending(dir: &Path, transfer: &mut Transfer) -> Result<PathBuf, &'static str> {
+    pending(transfer)?;
+    if let Some(batch) = transfer.large.as_mut() {
+        let extensions: Vec<_> = batch.files.iter().map(stream::Spool::ext).collect();
+        save_files(dir, extensions.into_iter(), |i, file| {
+            let source = &mut batch.files[i];
+            source.rewind()?;
+            while let Some(block) = source.read_block()? {
+                file.write_all(&block[4..])?;
+            }
+            Ok(())
+        })
+    } else {
+        save_to(dir, transfer.payload.as_ref().unwrap())
+    }
 }

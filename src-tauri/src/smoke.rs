@@ -53,7 +53,7 @@ async fn restore_test(window: tauri::WebviewWindow) -> Result<(), String> {
 }
 pub fn run() {
     std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(40));
+        std::thread::sleep(Duration::from_secs(90));
         eprintln!("Desktop timed out");
         std::process::exit(1)
     });
@@ -61,6 +61,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             share,
             share_files,
+            stage_files,
             inbox::receive_phone,
             inbox::review_phone,
             inbox::save_phone,

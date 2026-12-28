@@ -114,15 +114,17 @@ strong { font: 600 24px monospace; letter-spacing: 5px; color: var(--accent) }
 }
 [hidden] { display: none !important }
 .actions { display: flex; align-items: center; gap: 12px }
-#choose, #clipboard { color: var(--accent); font-size: 13px; background: var(--faint); padding: 8px 11px }
-#choose:hover, #clipboard:hover { background: var(--hover) }
+#choose, #choose-folder, #clipboard { color: var(--accent); font-size: 13px; background: var(--faint); padding: 8px 11px }
+#choose:hover, #choose-folder:hover, #clipboard:hover { background: var(--hover) }
 #choose svg, #clipboard svg { width: 16px; height: 16px }
 #shortcut { color: var(--secondary); font-size: 13px; margin-right: 6px; letter-spacing: 1px }
 #receive-phone { color:var(--accent); gap:6px; font-weight:600 }
+@media(max-width:620px) { .heading .actions { gap: 5px } #choose svg, #clipboard svg { display:none } }
 @media(max-width:730px) { #shortcut, #receive-phone svg { display:none } }
 #inbox-note { width:100%; height:24vh; margin:0; padding:10px; border:1px solid var(--line); border-radius:10px }
 #inbox-files { max-height:24vh; overflow:auto; text-align:left; line-height:1.7 }
 #inbox-message { overflow-wrap:anywhere }
+progress { width:100%; accent-color:var(--accent) }
 #inbox-time { font-size:13px; font-variant-numeric:tabular-nums }
 #inbox-accept { margin-bottom:6px }
 .transfer { display: flex; gap: 12px; align-items: center }
