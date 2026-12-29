@@ -37,6 +37,7 @@ pub fn configure(builder: Builder<Wry>) -> Builder<Wry> {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 super::cancel(window.state());
+                window.state::<super::nearby::Nearby>().close();
                 if let Some(web) = window.get_webview_window("main") {
                     let _ =
                         web.eval("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");

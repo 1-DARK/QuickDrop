@@ -149,6 +149,30 @@ body.dropping .paper { outline:3px dashed var(--accent); outline-offset:-5px; ba
 #filename { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
 #preview .close { margin-top:6px }
 #someone[aria-pressed=true] { font-weight: 600 }
+.transfer button, #save { white-space:nowrap }
+@media(max-width:690px) { .transfer svg, #save svg { display:none } .transfer button { padding:7px 6px } #save { padding:12px } }
+#nearby-panel { width:min(442px,94vw); text-align:left; overflow:auto; max-height:94vh }
+.near-heading, .near-row { display:flex; align-items:center; gap:12px }
+.near-heading span { display:grid; place-items:center; width:34px; height:34px; border-radius:11px; background:var(--accent); color:var(--on-accent) }
+#near-close { margin:0 0 0 auto; font-size:23px; line-height:1 }
+.near-row, #near-check { background:var(--faint); border-radius:13px; padding:13px; margin-top:15px; justify-content:space-between }
+#nearby-panel small { display:block; font-size:12px; color:var(--secondary); line-height:1.45; margin-top:3px }
+#near-visible { margin:0; padding:7px 16px; background:var(--surface); border:1px solid var(--line); border-radius:22px; font-weight:600 }
+#near-visible[aria-checked=true] { background:var(--accent); color:var(--on-accent) }
+#nearby-panel label { font-weight:600; font-size:13px }
+#near-devices, #nearby-panel textarea { display:block; width:100%; background:var(--surface); color:var(--ink); font:inherit; line-height:1.4; padding:10px; border:1px solid var(--line); border-radius:10px; margin:6px 0 12px }
+#nearby-panel textarea { margin-top:10px; height:clamp(60px,12vh,120px) }
+#nearby-panel textarea:focus { border-color:var(--accent) }
+#nearby-panel .themes button, #nearby-panel .actions button { flex:1 }
+#nearby-panel .actions { margin-top:18px }
+#nearby-panel .primary { font-size:14px; padding:12px; white-space:nowrap }
+#near-send { width:100%; margin-top:14px }
+#near-request { text-align:center }
+#near-details { font-weight:600; color:var(--ink) }
+#near-code { display:block; margin:10px auto; font:600 24px monospace; letter-spacing:4px; color:var(--accent) }
+#near-message, #near-error { overflow-wrap:anywhere }
+#near-error { color:var(--ink); padding:10px; border-left:3px solid #dc8546; background:var(--faint) }
+@media(max-height:570px) { #nearby-panel { padding:9px 18px } #nearby-panel p { font-size:13px; margin:6px 0 } .near-row { padding:8px 12px; margin-top:6px } #near-send { margin-top:8px } }
 #link { width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 9px; background:var(--faint); color:var(--ink); font: 13px system-ui }
 #remote { margin: 10px 0 4px }
 #remote .actions { margin-top: 5px; gap: 6px }

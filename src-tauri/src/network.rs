@@ -44,7 +44,7 @@ pub struct Endpoint {
 // AWS-LC does not support our Windows GNU cross-build. Explicitly select
 // ring (conventional TLS, no hybrid post-quantum groups) on both targets.
 #[allow(deprecated)]
-fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+pub(crate) fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
