@@ -10,6 +10,7 @@
 <p align="center">
   <a href="https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon-08765b?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS (Apple Silicon)"></a>
   <a href="https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe"><img src="https://img.shields.io/badge/Windows-x64-08765b?style=for-the-badge&amp;logo=windows&amp;logoColor=white" alt="Download for Windows x64"></a>
+  <a href="https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-linux-amd64.deb"><img src="https://img.shields.io/badge/Ubuntu%2024.04-x64%20preview-08765b?style=for-the-badge&amp;logo=ubuntu&amp;logoColor=white" alt="Download for Ubuntu 24.04 x64 (preview)"></a>
 </p>
 
 <p align="center">
@@ -33,23 +34,38 @@
 | Device | Instructions |
 | :--- | :--- |
 | **Mac · Apple Silicon** | Quit any running copy. Open [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg) and drag QuickDrop to Applications. |
-| **Ubuntu 24.04 · x64 preview** | Download [QuickDrop-linux-amd64.deb](https://github.com/1-DARK/QuickDrop/releases/download/v0.2.3/QuickDrop-linux-amd64.deb) or build the [Linux package](#packaging), then run `sudo apt install ./QuickDrop-linux-amd64.deb`. Open QuickDrop from Applications. Repeat with a newer package to upgrade; Linux has no in-app installer. |
+| **Ubuntu 24.04 · x64 preview** | Download [QuickDrop-linux-amd64.deb](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-linux-amd64.deb) and follow the [Ubuntu instructions](#install-on-ubuntu). |
 | **Windows · x64** | Close QuickDrop and run [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe). It installs for your user account and requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 | **Android or iPhone** | No desktop installer or APK is needed. Scan the desktop QR or open a **Someone** link in a compatible browser. For local sharing, the browser must allow local network requests. **Nearby** requires two desktop apps. |
 
-[QuickDrop v0.2.3](https://github.com/1-DARK/QuickDrop/releases/tag/v0.2.3) adds an Ubuntu 24.04 x64 preview. The community Mac build is ad-hoc signed, not notarized. The Windows installer has no Authenticode publisher signature. Gatekeeper or SmartScreen may warn or block installation. Check downloads against [SHA256SUMS](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS). In-app updates use a separate QuickDrop signing key.
+[QuickDrop v0.2.3](https://github.com/1-DARK/QuickDrop/releases/tag/v0.2.3) introduces the Ubuntu preview. The Linux package is unsigned, the Mac build is ad-hoc signed but not notarized, and the Windows installer has no Authenticode publisher signature. Gatekeeper or SmartScreen may warn or block installation. Check downloads against [SHA256SUMS](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
+
+### Install on Ubuntu
+
+Download the `.deb` and [SHA256SUMS](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS) from the same release. Open a terminal in the folder containing both files and run:
+
+```sh
+grep '  QuickDrop-linux-amd64\.deb$' SHA256SUMS | sha256sum --check - &&
+  sudo apt install ./QuickDrop-linux-amd64.deb
+```
+
+The installer runs only if the checksum matches. Launch **QuickDrop** from Applications or run `quickdrop` in a terminal. To uninstall, run `sudo apt remove quickdrop`.
+
+### Share from Finder (macOS)
+
+Open the installed QuickDrop app once. Select files or a folder in Finder and choose **Share → QuickDrop**. If it’s missing, choose **Edit Extensions…** in the Share menu and enable QuickDrop. Choose **Nearby**, **Phone · Wi-Fi**, or **Internet link** and review before sending. Finder selections follow Nearby’s file-name rules and skip dot-prefixed entries inside folders. Phone and link size limits still apply.
 
 ### Updates
 
-**Share from Finder (macOS):** Open the installed QuickDrop app once. Select files or a folder in Finder and choose **Share → QuickDrop**. If it’s missing, choose **Edit Extensions…** in the Share menu and enable QuickDrop. Choose **Nearby**, **Phone · Wi-Fi**, or **Internet link** and review before sending. Finder selections follow Nearby’s file-name rules and skip dot-prefixed entries inside folders. Phone and link size limits still apply.
+**Ubuntu:** Download the newer `.deb` and its checksums, then repeat the [installation steps](#install-on-ubuntu). The preview has no in-app installer.
 
-Supported Mac and Windows builds check GitHub Releases at launch and every six hours. **Later** hides that version until restart. To check again anytime, open **Help → Check for updates**, even if you dismissed the notification. Before choosing **Update now → Install update**, copy any draft you need to keep. QuickDrop verifies the update signature and version before installation. macOS restarts the app; Windows opens the installer. Versions before v0.1.2 need a manual update.
+**Mac and Windows:** Supported builds check GitHub Releases at launch and every six hours. **Later** hides that version until restart. To check again anytime, open **Help → Check for updates**, even if you dismissed the notification. Before choosing **Update now → Install update**, copy any draft you need to keep. QuickDrop verifies the update signature and version before installation. macOS restarts the app; Windows opens the installer. Versions before v0.1.2 need a manual update.
 
 ## Nearby: laptop to laptop
 
-Install **v0.2.0 or later on both computers**. Connect them to the same private network and open **Nearby** on each. No Cloudflare tunnel or router port forwarding is needed.
+Install QuickDrop on both computers (**v0.2.0 or later** on Mac and Windows, **v0.2.3 or later** on Ubuntu). Connect them to the same private network and open **Nearby** on each. No Cloudflare tunnel or router port forwarding is needed.
 
-1. **Receiver:** Turn **Discoverable** on. It starts off. Tell the sender the temporary name shown in the panel, such as `Mac 492A`. Leave the panel open. If the app is in the background, QuickDrop requests attention and a desktop notification.
+1. **Receiver:** Turn **Discoverable** on. It starts off. Tell the sender the temporary name shown in the panel, such as `Mac 492A`, `Windows 7B30` or `Linux 8F12`. Leave the panel open. If the app is in the background, QuickDrop requests attention and a desktop notification.
 2. **Sender:** Select the laptop under **Send to**. Choose **Note**, **Files…** or **Folder…**, then **Send**. The Nearby note starts as a copy of the main draft; edits here do not replace it.
 3. **Both:** Compare all **eight digits** on the two screens. The recipient sees the sender label, item count or note type, and size. Choose **Codes match · Send** and **Codes match · Accept** only if the codes match and the transfer is expected. Otherwise decline or cancel. Both sides must confirm within **60 seconds**.
 4. **Receiver:** Copy a received note before leaving the panel. Accepted files go directly into a new `QuickDrop-…` folder under **Downloads**. There is no second save prompt. QuickDrop does not open them.
@@ -157,7 +173,7 @@ Choose **Light**, **Dark** or **System** in the desktop header. On the phone, ta
 
 | Problem | What to check |
 | :--- | :--- |
-| A laptop doesn’t appear in Nearby | Open Nearby on both computers and enable **Discoverable** on the receiver. Use the same private IPv4 subnet. Allow local network access on macOS or private network access in Windows Firewall. Guest isolation, VPNs or blocked mDNS (UDP 5353) can prevent discovery. Reopen Nearby after a network change. |
+| A laptop doesn’t appear in Nearby | Open Nearby on both computers and enable **Discoverable** on the receiver. Use the same private IPv4 subnet. Allow local network access on macOS, private network access in Windows Firewall, or mDNS on the trusted network in your Linux firewall. Guest isolation, VPNs or blocked mDNS (UDP 5353) can prevent discovery. Reopen Nearby after a network change. |
 | The pairing codes differ | Cancel on both laptops. Verify the intended device in person or over a trusted channel and start a new request. |
 | The phone can’t reach the desktop | Use the same trusted Wi-Fi and allow local network access for `https://1-dark.github.io` in a compatible browser, such as current Chrome on Android. Check guest isolation, VPNs and firewall permissions. If the browser blocks local requests, try direct HTTPS or **Someone** for desktop-to-phone sharing. |
 | The camera searches for an offline note | Use a QR reader with a plain-text view. For longer notes, switch to **Myself**. |
@@ -238,7 +254,7 @@ For the Nearby suite including loopback multicast discovery:
 cargo test --locked --manifest-path src-tauri/Cargo.toml --bin quickdrop nearby:: -- --include-ignored
 ```
 
-Loopback tests do not verify physical Mac-to-Windows transfers, native notifications, network permissions or camera behavior. For a manual check, use two laptops, compare codes, try decline and cancellation after one confirmation, then send a nested folder and compare the received files.
+Loopback tests do not verify transfers between physical Mac, Windows or Linux devices, native notifications, network permissions or camera behavior. For a manual check, use two laptops, compare codes, try decline and cancellation after one confirmation, then send a nested folder and compare the received files.
 
 <details>
 <summary>Opt-in LAN, large-file and public tunnel tests</summary>
@@ -300,6 +316,6 @@ Windows cross-packaging requires `rustup target add x86_64-pc-windows-gnu`, MinG
 
 Run **Actions → Release → Run workflow** on `main` with the new version **without** `v`. Do not create the tag first. The workflow checks the version, reruns CI, signs and notarizes the Mac build, checks Authenticode and timestamp trust on Windows, verifies updater signatures and publishes the tested commit. A push alone does not publish.
 
-Both processes publish five assets: `QuickDrop-arm64.dmg`, `QuickDrop-Setup-x64.exe`, `QuickDrop.app.tar.gz`, `latest.json` and `SHA256SUMS`.
+Both processes publish six assets: `QuickDrop-arm64.dmg`, `QuickDrop-Setup-x64.exe`, `QuickDrop-linux-amd64.deb`, `QuickDrop.app.tar.gz`, `latest.json` and `SHA256SUMS`.
 
 </details>
