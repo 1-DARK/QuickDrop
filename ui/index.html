@@ -8,6 +8,7 @@
 <script src="app.js" defer></script>
 <script src="inbox.js" defer></script>
 <script src="nearby.js" defer></script>
+<script src="finder.js" defer></script>
 </head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg">
@@ -63,6 +64,12 @@
 <button class="primary" id="save" disabled><svg><use href="#qr"/></svg>Save &amp; share <kbd>⌘ S</kbd></button>
 </footer>
 </main>
+<dialog id="finder" aria-labelledby="finder-title">
+<h2 id="finder-title">Share from Finder</h2>
+<p id="finder-summary"></p>
+<div class="actions"><button id="finder-nearby">Nearby</button><button id="finder-phone">Phone · Wi-Fi</button><button id="finder-link">Internet link</button></div>
+<button class="close">Cancel</button>
+</dialog>
 <dialog id="nearby-panel" aria-labelledby="near-title">
 <div class="near-heading"><span><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="2"/><path d="m4 16-2 4h20l-2-4"/></svg></span><h2 id="near-title">Nearby</h2><button id="near-close" aria-label="Close Nearby" title="Close Nearby">×</button></div>
 <section id="near-setup">

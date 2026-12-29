@@ -36,9 +36,11 @@
 | **Windows · x64** | Close QuickDrop and run [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe). It installs for your user account and requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 | **Android or iPhone** | No desktop installer or APK is needed. Scan the desktop QR or open a **Someone** link in a compatible browser. For local sharing, the browser must allow local network requests. **Nearby** requires two desktop apps. |
 
-[QuickDrop v0.2.0](https://github.com/1-DARK/QuickDrop/releases/tag/v0.2.0) introduces Nearby. The community Mac build is ad-hoc signed, not notarized. The Windows installer has no Authenticode publisher signature. Gatekeeper or SmartScreen may warn or block installation. Check downloads against [SHA256SUMS](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS). In-app updates use a separate QuickDrop signing key.
+[QuickDrop v0.2.1](https://github.com/1-DARK/QuickDrop/releases/tag/v0.2.1) adds Finder sharing on macOS. The community Mac build is ad-hoc signed, not notarized. The Windows installer has no Authenticode publisher signature. Gatekeeper or SmartScreen may warn or block installation. Check downloads against [SHA256SUMS](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS). In-app updates use a separate QuickDrop signing key.
 
 ### Updates
+
+**Share from Finder (macOS):** Open the installed QuickDrop app once. Select files or a folder in Finder and choose **Share → QuickDrop**. If it’s missing, choose **Edit Extensions…** in the Share menu and enable QuickDrop. Choose **Nearby**, **Phone · Wi-Fi**, or **Internet link** and review before sending. Finder selections follow Nearby’s file-name rules and skip dot-prefixed entries inside folders. Phone and link size limits still apply.
 
 Supported packaged builds check GitHub Releases at launch and every six hours. **Later** dismisses that version until restart. Before choosing **Update now → Install update**, copy any draft you need to keep. QuickDrop verifies the update signature and version before installation. macOS restarts the app; Windows opens the installer. Versions before v0.1.2 need a manual update.
 
@@ -276,7 +278,7 @@ Windows cross-packaging requires `rustup target add x86_64-pc-windows-gnu`, MinG
 <details>
 <summary>Maintainer checklist: versioning, signing and publication</summary>
 
-1. Update `src-tauri/Cargo.toml`, the `quickdrop` entry in `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `package-mac.sh` (including the build number) and `packaging/windows.nsi`. Update this guide as needed.
+1. Update `src-tauri/Cargo.toml`, the `quickdrop` entry in `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `package-mac.sh` and `packaging/share/Info.plist` (including both build numbers), and `packaging/windows.nsi`. Update this guide as needed.
 2. Merge into `main`. Verify CI on that exact commit and check that the deployed receiver matches `docs/receive/`.
 3. Choose the appropriate release process below. Never fall back to a community build automatically after a publisher signing error.
 

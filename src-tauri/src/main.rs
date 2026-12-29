@@ -628,7 +628,7 @@ fn builder() -> tauri::Builder<tauri::Wry> {
         .plugin(tauri_plugin_notification::init());
     #[cfg(target_os = "macos")]
     {
-        desktop::configure(builder)
+        desktop::configure(builder.manage(nearby::finder::Finder::default()))
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -657,6 +657,14 @@ fn main() {
             offline_qr,
             clipboard_text,
             shortcut_active,
+            #[cfg(target_os = "macos")]
+            nearby::finder::finder_next,
+            #[cfg(target_os = "macos")]
+            nearby::finder::finder_clear,
+            #[cfg(target_os = "macos")]
+            nearby::finder::finder_nearby,
+            #[cfg(target_os = "macos")]
+            nearby::finder::finder_read,
             nearby::nearby_open,
             nearby::nearby_close,
             nearby::nearby_status,
@@ -685,8 +693,10 @@ fn main() {
                 }
             }
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = _event {
-                desktop::reveal(_app)
+            match _event {
+                tauri::RunEvent::Opened { urls } => nearby::finder::opened(_app, urls),
+                tauri::RunEvent::Reopen { .. } => desktop::reveal(_app),
+                _ => {}
             }
         });
 }

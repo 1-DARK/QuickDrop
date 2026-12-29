@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+pub mod finder;
 use super::*;
 use std::{
     fs,
