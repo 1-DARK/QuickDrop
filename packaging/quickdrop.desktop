@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=QuickDrop
+Comment=Share notes, files and folders with laptops and phones
+Exec=quickdrop
+Icon=quickdrop
+Terminal=false
+Categories=Network;FileTransfer;

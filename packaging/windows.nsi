@@ -4,10 +4,10 @@ OutFile "../dist/QuickDrop-Setup-x64.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\QuickDrop"
 SetCompressor /SOLID zlib
-VIProductVersion "0.2.2.0"
+VIProductVersion "0.2.3.0"
 VIAddVersionKey "ProductName" "QuickDrop"
 VIAddVersionKey "FileDescription" "QuickDrop Setup (x64)"
-VIAddVersionKey "FileVersion" "0.2.2"
+VIAddVersionKey "FileVersion" "0.2.3"
 VIAddVersionKey "LegalCopyright" "QuickDrop"
 !include "x64.nsh"
 !include "MUI2.nsh"
@@ -40,7 +40,7 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\QuickDrop.lnk" "$INSTDIR\QuickDrop.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QuickDrop" "DisplayName" "QuickDrop"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QuickDrop" "DisplayVersion" "0.2.2"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QuickDrop" "DisplayVersion" "0.2.3"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QuickDrop" "DisplayIcon" "$INSTDIR\QuickDrop.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\QuickDrop" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd

@@ -83,6 +83,8 @@ impl Discovery {
         };
         let platform = if cfg!(target_os = "macos") {
             "Mac"
+        } else if cfg!(target_os = "linux") {
+            "Linux"
         } else {
             "Windows"
         };

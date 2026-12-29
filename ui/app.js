@@ -87,8 +87,12 @@ $('#install-update').onclick = async () => {
     checkUpdate(availableVersion)
   }
 }
-checkUpdate()
-setInterval(checkUpdate, 6 * 60 * 60 * 1000)
+if (/Linux/i.test(navigator.platform)) {
+  checkButton.textContent = 'How to update on Linux'
+} else {
+  checkUpdate()
+  setInterval(checkUpdate, 6 * 60 * 60 * 1000)
+}
 
 function confirmInternet() {
   connect.disabled = false
