@@ -58,6 +58,12 @@
     if ((await call('status'))[0] !== 'cancelled') throw Error('Offline started network transfer')
     find('#direct .close').click()
     find('#network').click()
+    const [copied, change] = await call('clipboard_text')
+    find('#clipboard').click()
+    await until(() => find('#ticket').open)
+    find('#ticket .close').click()
+    await wait()
+    if ((await call('clipboard_text'))[1] !== change) throw Error('Cancellation changed clipboard')
     for (const mode of ['qr','manual','clipboard']) {
       const theme = mode === 'qr' ? 'dark' : 'light'
       find('[data-mode="' + theme + '"]').click()
@@ -79,8 +85,13 @@
       canvas.width = canvas.height = img.width
       canvas.getContext('2d').drawImage(img,0,0,img.width,img.width)
       const input = mode === 'qr' ? canvas.toDataURL().split(',')[1] : find('#url').textContent + ' ' + find('strong').textContent
+      if ((await call('clipboard_text'))[1] !== change) throw Error('Clipboard changed before receipt')
       await call('phone_test',{input})
       await until(() => find('#ticket h2').textContent === 'Note delivered')
+      if (mode === 'clipboard') {
+        const result = await call('clipboard_text').catch(error => String(error))
+        if (!String(result).startsWith('Copy some text first')) throw Error('Clipboard not cleared after delivery')
+      } else if ((await call('clipboard_text'))[0] !== copied) throw Error('Editor share cleared clipboard')
       if (mode === 'clipboard' && area.value !== 'Keep this draft') throw Error('Draft overwritten')
       find('#ticket .close').click()
       await wait()

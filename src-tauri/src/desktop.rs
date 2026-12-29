@@ -46,32 +46,87 @@ pub fn configure(builder: Builder<Wry>) -> Builder<Wry> {
             }
         })
 }
-pub fn read() -> Result<String, String> {
-    // Apple's exported constant for public.utf8-plain-text.
-    let kind = unsafe { NSPasteboardTypeString };
+// Smoke tests share a private pasteboard across the UI and receipt threads.
+fn with_board<T>(f: impl FnOnce(&NSPasteboard) -> T) -> T {
     #[cfg(not(feature = "smoke"))]
     let board = NSPasteboard::generalPasteboard();
     #[cfg(feature = "smoke")]
     let board = {
-        let b = NSPasteboard::pasteboardWithUniqueName();
-        assert!(b.stringForType(kind).is_none());
-        assert!(b.setString_forType(
-            &objc2_foundation::NSString::from_str("Hello 🍃\n<plain text>"),
-            kind
-        ));
-        b
+        use objc2_foundation::NSString;
+        static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let name = NAME.get_or_init(|| {
+            let b = NSPasteboard::pasteboardWithUniqueName();
+            assert!(
+                b.setString_forType(&NSString::from_str("Hello 🍃\n<plain text>"), unsafe {
+                    NSPasteboardTypeString
+                })
+            );
+            b.name().to_string()
+        });
+        NSPasteboard::pasteboardWithName(&NSString::from_str(name))
     };
+    f(&board)
+}
+
+pub fn read() -> Result<(String, isize), String> {
+    with_board(read_board)
+}
+
+fn read_board(board: &NSPasteboard) -> Result<(String, isize), String> {
+    let change = board.changeCount();
     let text = board
-        .stringForType(kind)
+        .stringForType(unsafe { NSPasteboardTypeString })
         .map(|s| s.to_string())
         .unwrap_or_default();
-    #[cfg(feature = "smoke")]
-    board.clearContents();
+    if board.changeCount() != change {
+        return Err("Clipboard changed. Try sharing again.".into());
+    }
     if text.trim().is_empty() {
         return Err("Copy some text first, then choose Share clipboard.".into());
     }
     if text.len() > 65536 {
         return Err("Clipboard text exceeds 64 KB. Copy a shorter selection.".into());
     }
-    Ok(text)
+    Ok((text, change))
+}
+
+pub fn matches(change: isize, note: &str) -> bool {
+    with_board(|board| {
+        board.changeCount() == change
+            && read_board(board).is_ok_and(|(text, id)| id == change && text == note)
+    })
+}
+
+pub fn clear_if_unchanged(change: isize) {
+    with_board(|board| clear_board(board, change));
+}
+
+fn clear_board(board: &NSPasteboard, change: isize) {
+    // A fresh copy, even of identical text, belongs to the user.
+    if board.changeCount() == change {
+        board.clearContents();
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn clipboard_preserves_new_copies() {
+    let board = NSPasteboard::pasteboardWithUniqueName();
+    let copy = |text: &str| {
+        board.clearContents();
+        assert!(
+            board.setString_forType(&objc2_foundation::NSString::from_str(text), unsafe {
+                NSPasteboardTypeString
+            })
+        );
+    };
+    copy("sent");
+    let (_, original) = read_board(&board).unwrap();
+    for text in ["sent", "new copy"] {
+        copy(text);
+        clear_board(&board, original);
+        assert_eq!(read_board(&board).unwrap().0, text);
+    }
+    clear_board(&board, board.changeCount());
+    assert!(read_board(&board).is_err());
 }

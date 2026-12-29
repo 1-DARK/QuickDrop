@@ -41,7 +41,7 @@
 <input id="folder" type="file" webkitdirectory multiple hidden>
 <button id="choose-folder" title="Send a folder as ZIP, including relative names and metadata (50 files, 1 GB Wi-Fi / 100 MB internet)">Folder</button>
 <button id="choose" title="Select or drop up to 50 files (1 GB Wi-Fi / 100 MB internet)"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4 19 5-5 3 3 5-6 4 5"/></svg>Files</button>
-<button id="clipboard" hidden title="Share copied text without replacing this note"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M8 12h8m-8 4h5"/></svg>Share clipboard</button>
+<button id="clipboard" hidden title="Share copied text. The clipboard clears after confirmed delivery unless you copy something else."><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M8 12h8m-8 4h5"/></svg>Share clipboard</button>
 <button id="clear" disabled><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>Clear</button></div></div>
 <textarea autofocus aria-label="Note" placeholder="Type a note or drop files or a folder here…" spellcheck="false" maxlength="16000"></textarea>
 <svg class="plane" viewBox="0 0 192 70" aria-hidden="true">
@@ -112,6 +112,9 @@
 <dialog id="info">
 <h2>How it works</h2>
 <p id="installed-version" hidden></p>
+<button id="check-update">Check for updates</button>
+<p id="check-status" role="status"></p>
+<button id="help-update" class="primary" hidden>Update now</button>
 <p id="mac-help" hidden>Press <b>⌘⇧D</b> to bring QuickDrop forward while it’s running. Closing the window stops sharing and hides the app. Quit with ⌘Q.</p>
 <p><b>Offline QR</b> puts up to 512 UTF-8 bytes directly into a QR code. Use a scanner that displays text. Copies of the QR remain readable.</p>
 <p><b>Someone</b> creates an end-to-end encrypted internet transfer. Send the full link and the OTP separately.</p>
@@ -120,7 +123,7 @@
 <p><b>Receive from phone</b> opens a one-time Wi-Fi code. Scan it on the phone, send a note or files, then review them here. Nothing is automatically saved or added to your draft.</p>
 <p><b>Myself · Wi-Fi</b></p>
 <p>1. Connect your computer and phone to the same trusted Wi-Fi network.</p>
-<p>2. Type a note and choose <b>Save &amp; share</b>. <span id="clip-help" hidden>Or choose <b>Share clipboard</b> to send copied text without changing your note.</span> Keep QuickDrop open.</p>
+<p>2. Type a note and choose <b>Save &amp; share</b>. <span id="clip-help" hidden>Or choose <b>Share clipboard</b> to send copied text without changing your note. Confirmed delivery clears the clipboard unless you’ve copied something else. Offline QR never clears it.</span> Keep QuickDrop open.</p>
 <p>3. Scan the QR code with your phone’s camera, or open the displayed address in your browser and enter the six digits.</p>
 <p>One phone can open the note within 15 minutes. Two wrong codes across all devices close the transfer. No certificate? Scan with a browser that allows local network access. The phone loads the receiver from GitHub Pages on first use; encrypted content stays on Wi-Fi. Configured HTTPS still works fully offline. Never bypass certificate warnings. Your note stays in memory until you clear it or quit.</p>
 <button class="primary close">Got it</button>

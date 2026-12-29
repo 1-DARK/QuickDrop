@@ -36,13 +36,13 @@
 | **Windows · x64** | Close QuickDrop and run [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe). It installs for your user account and requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 | **Android or iPhone** | No desktop installer or APK is needed. Scan the desktop QR or open a **Someone** link in a compatible browser. For local sharing, the browser must allow local network requests. **Nearby** requires two desktop apps. |
 
-[QuickDrop v0.2.1](https://github.com/1-DARK/QuickDrop/releases/tag/v0.2.1) adds Finder sharing on macOS. The community Mac build is ad-hoc signed, not notarized. The Windows installer has no Authenticode publisher signature. Gatekeeper or SmartScreen may warn or block installation. Check downloads against [SHA256SUMS](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS). In-app updates use a separate QuickDrop signing key.
+[QuickDrop v0.2.2](https://github.com/1-DARK/QuickDrop/releases/tag/v0.2.2) adds manual update checks and clears unchanged Mac clipboard contents after confirmed clipboard delivery. The community Mac build is ad-hoc signed, not notarized. The Windows installer has no Authenticode publisher signature. Gatekeeper or SmartScreen may warn or block installation. Check downloads against [SHA256SUMS](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS). In-app updates use a separate QuickDrop signing key.
 
 ### Updates
 
 **Share from Finder (macOS):** Open the installed QuickDrop app once. Select files or a folder in Finder and choose **Share → QuickDrop**. If it’s missing, choose **Edit Extensions…** in the Share menu and enable QuickDrop. Choose **Nearby**, **Phone · Wi-Fi**, or **Internet link** and review before sending. Finder selections follow Nearby’s file-name rules and skip dot-prefixed entries inside folders. Phone and link size limits still apply.
 
-Supported packaged builds check GitHub Releases at launch and every six hours. **Later** dismisses that version until restart. Before choosing **Update now → Install update**, copy any draft you need to keep. QuickDrop verifies the update signature and version before installation. macOS restarts the app; Windows opens the installer. Versions before v0.1.2 need a manual update.
+Supported packaged builds check GitHub Releases at launch and every six hours. **Later** hides that version until restart. To check again anytime, open **Help → Check for updates**, even if you dismissed the notification. Before choosing **Update now → Install update**, copy any draft you need to keep. QuickDrop verifies the update signature and version before installation. macOS restarts the app; Windows opens the installer. Versions before v0.1.2 need a manual update.
 
 ## Nearby: laptop to laptop
 
@@ -131,7 +131,7 @@ Choose up to **50 non-empty files**. The combined limit is **1 GB over Wi-Fi** o
 | Show QuickDrop from another app | <kbd>⌘ ⇧ D</kbd> | — |
 | Quit QuickDrop | <kbd>⌘ Q</kbd> | Close the window |
 
-**Save & share** does not save a note file. On macOS, closing the window stops sharing and hides QuickDrop but keeps the main draft in memory until you clear it or quit. **Share clipboard** reads plain text only when clicked, up to 64 KiB of UTF-8 text, without replacing the draft. Offline QR still has its 512-byte limit. The note editors accept up to 16,000 UTF-16 code units.
+**Save & share** does not save a note file. On macOS, closing the window stops sharing and hides QuickDrop but keeps the main draft in memory until you clear it or quit. **Share clipboard** sends up to 64 KiB of plain UTF-8 text without replacing the draft. QuickDrop clears the Mac clipboard only after confirmed Wi-Fi or internet delivery, and only if you haven’t copied anything since starting the share. Offline QR, cancelled or unconfirmed transfers and ordinary editor shares leave the clipboard untouched. Offline QR still has its 512-byte limit. The note editors accept up to 16,000 UTF-16 code units.
 
 Choose **Light**, **Dark** or **System** in the desktop header. On the phone, tap the half-circle next to **Encrypted**. Each device remembers its own preference when local storage is available.
 
