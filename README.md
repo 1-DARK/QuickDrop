@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>Send notes, files and folders between laptops, or share with a phone by scanning a QR code.</strong><br>
-  Install QuickDrop on macOS or Windows. Phones use a browser. No account required.
+  Install QuickDrop on macOS, Windows or Ubuntu (preview). Phones use a browser. No account required.
 </p>
 
 <p align="center">
@@ -33,16 +33,17 @@
 | Device | Instructions |
 | :--- | :--- |
 | **Mac · Apple Silicon** | Quit any running copy. Open [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg) and drag QuickDrop to Applications. |
+| **Ubuntu 24.04 · x64 preview** | Download [QuickDrop-linux-amd64.deb](https://github.com/1-DARK/QuickDrop/releases/download/v0.2.3/QuickDrop-linux-amd64.deb) or build the [Linux package](#packaging), then run `sudo apt install ./QuickDrop-linux-amd64.deb`. Open QuickDrop from Applications. Repeat with a newer package to upgrade; Linux has no in-app installer. |
 | **Windows · x64** | Close QuickDrop and run [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe). It installs for your user account and requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 | **Android or iPhone** | No desktop installer or APK is needed. Scan the desktop QR or open a **Someone** link in a compatible browser. For local sharing, the browser must allow local network requests. **Nearby** requires two desktop apps. |
 
-[QuickDrop v0.2.2](https://github.com/1-DARK/QuickDrop/releases/tag/v0.2.2) adds manual update checks and clears unchanged Mac clipboard contents after confirmed clipboard delivery. The community Mac build is ad-hoc signed, not notarized. The Windows installer has no Authenticode publisher signature. Gatekeeper or SmartScreen may warn or block installation. Check downloads against [SHA256SUMS](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS). In-app updates use a separate QuickDrop signing key.
+[QuickDrop v0.2.3](https://github.com/1-DARK/QuickDrop/releases/tag/v0.2.3) adds an Ubuntu 24.04 x64 preview. The community Mac build is ad-hoc signed, not notarized. The Windows installer has no Authenticode publisher signature. Gatekeeper or SmartScreen may warn or block installation. Check downloads against [SHA256SUMS](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS). In-app updates use a separate QuickDrop signing key.
 
 ### Updates
 
 **Share from Finder (macOS):** Open the installed QuickDrop app once. Select files or a folder in Finder and choose **Share → QuickDrop**. If it’s missing, choose **Edit Extensions…** in the Share menu and enable QuickDrop. Choose **Nearby**, **Phone · Wi-Fi**, or **Internet link** and review before sending. Finder selections follow Nearby’s file-name rules and skip dot-prefixed entries inside folders. Phone and link size limits still apply.
 
-Supported packaged builds check GitHub Releases at launch and every six hours. **Later** hides that version until restart. To check again anytime, open **Help → Check for updates**, even if you dismissed the notification. Before choosing **Update now → Install update**, copy any draft you need to keep. QuickDrop verifies the update signature and version before installation. macOS restarts the app; Windows opens the installer. Versions before v0.1.2 need a manual update.
+Supported Mac and Windows builds check GitHub Releases at launch and every six hours. **Later** hides that version until restart. To check again anytime, open **Help → Check for updates**, even if you dismissed the notification. Before choosing **Update now → Install update**, copy any draft you need to keep. QuickDrop verifies the update signature and version before installation. macOS restarts the app; Windows opens the installer. Versions before v0.1.2 need a manual update.
 
 ## Nearby: laptop to laptop
 
@@ -125,7 +126,7 @@ Choose up to **50 non-empty files**. The combined limit is **1 GB over Wi-Fi** o
 
 ## Shortcuts
 
-| Action | macOS | Windows |
+| Action | macOS | Windows / Linux |
 | :--- | :--- | :--- |
 | Save & share the main draft | <kbd>⌘ S</kbd> | <kbd>Ctrl S</kbd> |
 | Show QuickDrop from another app | <kbd>⌘ ⇧ D</kbd> | — |
@@ -175,7 +176,7 @@ By default the phone opens an HTTPS viewer from GitHub Pages. The QR fragment co
 
 This is for browser transfers, not Nearby. Use a certificate trusted by the receiving device and valid for the exact hostname or IP. Never click through certificate warnings.
 
-1. Create `~/Library/Application Support/app.quickdrop.notepad/` on macOS or `%APPDATA%\app.quickdrop.notepad\` on Windows.
+1. Create `~/Library/Application Support/app.quickdrop.notepad/` on macOS, `${XDG_CONFIG_HOME:-$HOME/.config}/app.quickdrop.notepad/` on Linux or `%APPDATA%\app.quickdrop.notepad\` on Windows.
 2. For Wi-Fi, put the PEM chain (leaf first) in `wifi-chain.pem` and its matching unencrypted private key in `wifi-key.pem`. Restrict the key to your account (`chmod 600` on macOS). Never use a CA’s private key.
 3. If using DNS, point a name you control at the desktop’s private IPv4 address and create `network.json` in that directory with `{"wifiHost":"drop.example.org"}` using your own name. For a certificate covering the actual IP, omit `wifiHost`.
 
@@ -203,7 +204,7 @@ cd QuickDrop
 cargo run --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-For default **Someone** sharing in development, first run `./packaging/tunnel.sh mac` on Apple Silicon or `./packaging/tunnel.sh windows` in a compatible shell for Windows x64. This downloads the checksum-pinned `cloudflared` helper into `src-tauri/target/tunnel/`. Installed builds bundle the helper.
+For default **Someone** sharing in development, first run `./packaging/tunnel.sh mac` on Apple Silicon, `./packaging/tunnel.sh linux` on Ubuntu x64 or `./packaging/tunnel.sh windows` in a compatible shell for Windows x64. This downloads the checksum-pinned `cloudflared` helper into `src-tauri/target/tunnel/`. Installed builds bundle the helper.
 
 ### Code map
 
@@ -266,14 +267,25 @@ GitHub Pages serves `/docs` from the separate `receiver` branch, not `main`. Rev
 | :--- | :--- |
 | `./package-mac.sh` | Builds an ad-hoc signed `QuickDrop.app` on Apple Silicon. Quit any running copy first. |
 | `./package-dmg.sh` | Builds the app and verifies `dist/QuickDrop-arm64.dmg`. |
+| `./package-linux.sh` | Builds `dist/QuickDrop-linux-amd64.deb` and its SHA-256 checksum on Ubuntu 24.04 x64. |
 | `./package-windows.sh` | Builds `dist/QuickDrop-Setup-x64.exe` with the WebView2 loader and tunnel helper. |
 | `./packaging/verify.sh` | Checks packaged binaries against build outputs and writes installer checksums. Requires both builds and `7zz` or `SEVENZIP`. |
+
+For the Linux preview, install stable Rust and run these commands on Ubuntu 24.04 x64:
+
+```sh
+sudo apt update
+sudo apt install build-essential curl ca-certificates libdigest-sha-perl python3 pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libwayland-dev dpkg-dev desktop-file-utils
+./package-linux.sh
+(cd dist && sha256sum -c QuickDrop-linux-amd64.deb.sha256)
+sudo apt install ./dist/QuickDrop-linux-amd64.deb
+```
 
 Windows cross-packaging requires `rustup target add x86_64-pc-windows-gnu`, MinGW-w64 and NSIS 3. Put the linker, resource compiler, `dlltool` and `makensis` on `PATH`. Set `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc` when cross-compiling.
 
 ### CI and releases
 
-[CI](.github/workflows/ci.yml) checks RustSec advisories and dependency sources, JavaScript and shell syntax, formatting, Clippy, Rust tests on macOS and Windows, and macOS desktop and phone smoke tests. [Dependabot](.github/dependabot.yml) checks Cargo and GitHub Actions weekly.
+[CI](.github/workflows/ci.yml) checks RustSec advisories and dependency sources, JavaScript and shell syntax, formatting, Clippy, Rust tests on macOS, Windows and Linux, Linux packaging and launch under Xvfb, and macOS desktop and phone smoke tests. [Dependabot](.github/dependabot.yml) checks Cargo and GitHub Actions weekly.
 
 <details>
 <summary>Maintainer checklist: versioning, signing and publication</summary>
@@ -282,7 +294,7 @@ Windows cross-packaging requires `rustup target add x86_64-pc-windows-gnu`, MinG
 2. Merge into `main`. Verify CI on that exact commit and check that the deployed receiver matches `docs/receive/`.
 3. Choose the appropriate release process below. Never fall back to a community build automatically after a publisher signing error.
 
-**Community release (local only):** From a clean checkout on Apple Silicon, build both installers and run `node packaging/sign-updates.mjs --community`. This verifies packaging, creates `QuickDrop.app.tar.gz`, signs both updater artifacts and tests `latest.json` against the configured public key. It uses `npx` and, by default, `~/.tauri/quickdrop.key` and its `.pub` file. Check the release asset hashes before publishing. Target the tested commit and disclose the missing platform signatures and notarization.
+**Community release (local only):** From a clean checkout on Apple Silicon, build both installers and run `node packaging/sign-updates.mjs --community`. This verifies packaging, creates `QuickDrop.app.tar.gz`, signs both updater artifacts and tests `latest.json` against the configured public key. It uses `npx` and, by default, `~/.tauri/quickdrop.key` and its `.pub` file. For Linux, download the `quickdrop-linux-amd64` artifact from the tested main commit into `dist/`. After signing the other installers, run `(cd dist && sha256sum -c QuickDrop-linux-amd64.deb.sha256 && sha256sum QuickDrop-linux-amd64.deb >> SHA256SUMS)` (use `shasum -a 256` on macOS). Include the `.deb` with the other assets. Check the release asset hashes before publishing. Target the tested commit and disclose the missing platform signatures and notarization.
 
 **Publisher-signed release:** Restrict the GitHub `release` environment to `main` and require approval. Configure `TAURI_SIGNING_PRIVATE_KEY` and the platform credentials required by [sign-platforms.sh](packaging/sign-platforms.sh): `MAC_CERT_P12_B64`, `MAC_CERT_PASSWORD`, `MAC_SIGN_IDENTITY`, `APPLE_API_KEY_P8_B64`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID`, `WIN_CERT_PFX_B64` and `WIN_CERT_PASSWORD`. Never commit private keys. Back up the updater key securely; installed clients trust the public key in [tauri.conf.json](src-tauri/tauri.conf.json).
 

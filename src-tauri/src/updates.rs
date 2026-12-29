@@ -7,7 +7,11 @@ fn newer_stable(current: &Version, candidate: &Version) -> bool {
 }
 
 async fn latest(app: &tauri::AppHandle) -> Result<Option<Update>, &'static str> {
-    const UNSUPPORTED: &str = "Updates are only available in supported QuickDrop installations.";
+    const UNSUPPORTED: &str = if cfg!(target_os = "linux") {
+        "On Linux, download the latest .deb from github.com/1-DARK/QuickDrop/releases and install it with apt."
+    } else {
+        "Updates are only available in supported QuickDrop installations."
+    };
     // Only packaged builds on supported targets may replace themselves.
     if cfg!(debug_assertions)
         || !cfg!(any(
