@@ -21,6 +21,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 mod channel;
 mod files;
 mod inbox;
+mod nearby;
 mod network;
 mod photo;
 mod stream;
@@ -621,7 +622,10 @@ fn clipboard_text() -> Result<String, String> {
 mod updates;
 
 fn builder() -> tauri::Builder<tauri::Wry> {
-    let builder = tauri::Builder::default().manage(Current::default());
+    let builder = tauri::Builder::default()
+        .manage(Current::default())
+        .manage(nearby::Nearby::default())
+        .plugin(tauri_plugin_notification::init());
     #[cfg(target_os = "macos")]
     {
         desktop::configure(builder)
@@ -653,6 +657,13 @@ fn main() {
             offline_qr,
             clipboard_text,
             shortcut_active,
+            nearby::nearby_open,
+            nearby::nearby_close,
+            nearby::nearby_status,
+            nearby::nearby_visible,
+            nearby::nearby_pick,
+            nearby::nearby_send,
+            nearby::nearby_decide,
             updates::check_update,
             updates::install_update
         ])
@@ -661,6 +672,7 @@ fn main() {
         .run(|_app, _event| {
             if let tauri::RunEvent::Exit = _event {
                 use tauri::Manager;
+                _app.state::<nearby::Nearby>().close();
                 let current = _app.state::<Current>();
                 for transfer in current
                     .1

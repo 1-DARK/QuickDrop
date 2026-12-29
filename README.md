@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  Move notes, photos, videos and folders between your computer and phone with a scan.<br>
+  Move notes, photos, videos and folders between laptops or share with a phone using a QR code.<br>
   No account or phone app required. Share both ways over Wi-Fi, or send an internet link from your desktop.
 </p>
 
@@ -18,7 +18,13 @@
   <a href="#install">Install</a> · <a href="#first-transfer">Send to phone</a> · <a href="#receive-from-phone-v017">Receive from phone</a> · <a href="#file-types-and-privacy">File limits</a> · <a href="#privacy">Privacy</a> · <a href="#development">Development</a>
 </p>
 
-## What’s new in [v0.1.11](https://github.com/1-DARK/QuickDrop/releases/tag/v0.1.11)
+## What’s new in [v0.2.0](https://github.com/1-DARK/QuickDrop/releases/tag/v0.2.0)
+
+- [**Nearby**](#nearby-laptop-to-laptop) sends notes, files and folders directly between laptops on the same network, without an internet relay.
+- Receiving is opt-in. Compare the eight-digit code on both laptops and confirm within 60 seconds.
+- Send up to 500 files, 5 GB per file and 10 GB total. Track progress and speed or cancel from either device.
+
+### Previous release: [v0.1.11](https://github.com/1-DARK/QuickDrop/releases/tag/v0.1.11)
 
 - **Someone** checks the internet link before sharing it. If DNS is slow, QuickDrop can wait for it to recover or try one fresh address.
 - See elapsed time during setup and a clear message when Cloudflare limits new links. Retry without retyping a note or selecting files again.
@@ -37,10 +43,26 @@
 | :--- | :--- | :--- |
 | Send a short note or link to a phone | **Offline QR** | No network needed to scan |
 | Send a note or files to a nearby phone | **Myself** | Same Wi-Fi |
+| Send between two laptops | [**Nearby**](#nearby-laptop-to-laptop) | Same private Wi-Fi or Ethernet |
 | Send a note or files from a phone | **Receive from phone** | Same Wi-Fi |
 | Send a link to someone elsewhere | [**Someone**](#send-to-someone-over-the-internet-beta) | Internet on both devices |
 
 For Wi-Fi transfers, the phone needs internet on its first visit to load the [browser receiver](#certificate-free-wi-fi-v016), unless you configure [direct HTTPS](#local-https-setup). The contents travel over Wi-Fi, not through an internet relay.
+
+## Nearby: laptop to laptop
+
+Install **QuickDrop v0.2.0 or later** on both laptops. It uses the local network only, independently of Cloudflare, the browser receiver and mobile transfers.
+
+1. Open **Nearby** on both computers. On the receiving laptop turn **Discoverable** on. Match the temporary name (for example, **Mac 492A**) with the sender’s list. Keep the panel open; minimizing is fine. Closing it stops discovery and any active transfer.
+2. On the sender choose the laptop, then **Note**, **Files** or **Folder** and **Send**. The note starts as a copy of the main editor. File selection uses a native picker.
+3. **Compare all eight digits on both screens.** Device names are not verified. If the codes differ or you weren’t expecting the request, decline. Both sides must confirm within 60 seconds. No content or filenames are sent before both confirm.
+4. Notes appear in the receiver panel. Files are saved in a new `QuickDrop-…` folder under Downloads; nothing is opened automatically. Keep the panels open for delivery confirmation. Cancellation or a network error removes incomplete files during normal operation. After a crash, check Downloads for partial folders.
+
+**Limits:** 500 files, 5 GB per file, 10 GB total. Files retain their names, relative paths and embedded metadata. Dotfiles and empty folders are skipped; symlinks, special files, unsafe paths, certain shortcuts and incompatible filenames are rejected. Files are not scanned for malware. Only accept content from someone you trust. Resume and remembered devices are not supported.
+
+**Network and privacy:** QuickDrop uses mDNS (`_quickdrop._tcp.local.`) on a private IPv4 interface. When discoverable it advertises a random session label, address, TCP port and temporary public certificate. The sender connects directly with TLS 1.3. Before approval the receiver gets a temporary sender label, item count and byte total. Discovery alone does not authenticate the peer: the pairing code comes from the TLS session exporter and must be checked for each transfer. Accepted files are written unencrypted to local storage. The app’s separate update check may use the internet.
+
+Allow local network access on macOS or access on **private networks only** in Windows Firewall. If devices don’t appear, check for guest Wi-Fi isolation, VPNs or blocked multicast (UDP 5353), and reopen Nearby after changing networks. No router port forwarding is required.
 
 ## Install
 
@@ -49,7 +71,7 @@ For Wi-Fi transfers, the phone needs internet on its first visit to load the [br
 | macOS · Apple Silicon | [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg) | Quit any running copy, open the disk image, and drag **QuickDrop** into **Applications**. |
 | Windows · x64 | [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe) | Run the installer for your user account, then open **QuickDrop** from Start. Requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 
-**Community builds, including v0.1.11:** The Mac app is ad-hoc signed, not Apple notarized. The Windows installer has no publisher signature. Gatekeeper or SmartScreen may warn or block installation. In-app updates on both platforms still require a valid QuickDrop signature. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
+**Community builds, including v0.2.0:** The Mac app is ad-hoc signed, not Apple notarized. The Windows installer has no publisher signature. Gatekeeper or SmartScreen may warn or block installation. In-app updates on both platforms still require a valid QuickDrop signature. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
 
 ### Updates
 

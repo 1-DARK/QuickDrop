@@ -70,6 +70,13 @@ pub fn run() {
             offline_qr,
             clipboard_text,
             shortcut_active,
+            nearby::nearby_open,
+            nearby::nearby_close,
+            nearby::nearby_status,
+            nearby::nearby_visible,
+            nearby::nearby_pick,
+            nearby::nearby_send,
+            nearby::nearby_decide,
             restore_test,
             phone_test,
             report
