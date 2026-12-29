@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>app.quickdrop.notepad.share</string>
+<key>CFBundleExecutable</key><string>QuickDropShare</string>
+<key>CFBundleName</key><string>QuickDrop</string>
+<key>CFBundleDisplayName</key><string>QuickDrop</string>
+<key>CFBundlePackageType</key><string>XPC!</string>
+<key>CFBundleVersion</key><string>14</string>
+<key>CFBundleShortVersionString</key><string>0.2.1</string>
+<key>NSExtension</key><dict>
+  <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
+  <key>NSExtensionPrincipalClass</key><string>QuickDropShare</string>
+  <key>NSExtensionAttributes</key><dict>
+    <key>NSExtensionActivationRule</key><string>SUBQUERY(extensionItems, $item, $item.attachments.@count &gt; 0 AND SUBQUERY($item.attachments, $attachment, ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url").@count == $item.attachments.@count).@count == extensionItems.@count</string>
+  </dict>
+</dict>
+</dict></plist>

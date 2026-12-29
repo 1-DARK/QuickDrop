@@ -92,7 +92,11 @@
     try {
       const result = await invoke('nearby_' + command, args)
       if (id !== generation) return
-      if (command === 'open') render(result)
+      if (command === 'open') {
+        render(result)
+        if (nextMode) await invoke('finder_nearby')
+        if (id !== generation) return
+      }
       if (nextMode && result) mode = nextMode
     } catch (e) {
       if (id === generation) error(e)
@@ -103,7 +107,8 @@
       }
     }
   }
-  $('#nearby').onclick = () => {
+  $('#nearby').onclick = () => openNearby()
+  function openNearby(finderMode) {
     if (installing || $('dialog[open]')) return
     latest = null
     mode = 'text'
@@ -117,8 +122,9 @@
     el('request').hidden = true
     setup()
     panel.showModal()
-    run('open')
+    run('open', undefined, finderMode)
   }
+  window.openFinderNearby = openNearby
   el('close').onclick = () => panel.close()
   panel.oncancel = event => { if (latest?.transfer) event.preventDefault() }
   panel.onclose = () => {

@@ -20,11 +20,24 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>QuickDrop</string>
 <key>CFBundleIconFile</key><string>QuickDrop.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>13</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>QuickDrop selection</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>public.data</string><string>public.folder</string></array>
+</dict></array>
+<key>CFBundleVersion</key><string>14</string>
+<key>CFBundleShortVersionString</key><string>0.2.1</string>
 <key>NSLocalNetworkUsageDescription</key><string>QuickDrop discovers nearby laptops and shares notes and files with devices on your local network.</string>
 <key>NSBonjourServices</key><array><string>_quickdrop._tcp</string></array>
 </dict></plist>
 PLIST
+share="$bundle/Contents/PlugIns/QuickDropShare.appex"
+mkdir -p "$share/Contents/MacOS"
+cp ../packaging/share/Info.plist "$share/Contents/Info.plist"
+MACOSX_DEPLOYMENT_TARGET=11.0 xcrun swiftc -O -application-extension -parse-as-library \
+  -Xlinker -e -Xlinker _NSExtensionMain ../packaging/share/Share.swift \
+  -o "$share/Contents/MacOS/QuickDropShare"
+codesign --force --sign - --entitlements ../packaging/share/Share.entitlements "$share"
 codesign --force --sign - "$bundle"
-codesign --verify "$bundle"
+codesign --verify --deep --strict "$bundle"

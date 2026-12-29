@@ -51,6 +51,12 @@ async fn restore_test(window: tauri::WebviewWindow) -> Result<(), String> {
     }
     Ok(())
 }
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn finder_test(app: tauri::AppHandle) {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("smoke");
+    nearby::finder::opened(&app, vec![tauri::Url::from_directory_path(folder).unwrap()]);
+}
 pub fn run() {
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(90));
@@ -77,6 +83,16 @@ pub fn run() {
             nearby::nearby_pick,
             nearby::nearby_send,
             nearby::nearby_decide,
+            #[cfg(target_os = "macos")]
+            finder_test,
+            #[cfg(target_os = "macos")]
+            nearby::finder::finder_next,
+            #[cfg(target_os = "macos")]
+            nearby::finder::finder_clear,
+            #[cfg(target_os = "macos")]
+            nearby::finder::finder_nearby,
+            #[cfg(target_os = "macos")]
+            nearby::finder::finder_read,
             restore_test,
             phone_test,
             report

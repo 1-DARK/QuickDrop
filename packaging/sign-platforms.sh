@@ -40,6 +40,8 @@ notarize() {
   xcrun stapler staple "$2"
   xcrun stapler validate "$2"
 }
+codesign --force --keychain "$keychain" --timestamp --options runtime --sign "$MAC_SIGN_IDENTITY" \
+  --entitlements packaging/share/Share.entitlements QuickDrop.app/Contents/PlugIns/QuickDropShare.appex
 sign_mac QuickDrop.app/Contents/MacOS/cloudflared
 sign_mac QuickDrop.app
 ditto -c -k --keepParent QuickDrop.app "$work/QuickDrop.zip"

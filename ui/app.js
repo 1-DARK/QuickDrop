@@ -373,9 +373,12 @@ async function chooseFiles(files, paths = null) {
   const total = files.reduce((n, f) => n + f.size, 0)
   const overhead = paths && files.length <= 50 ? paths.reduce((n, path) => n + 92 + 2 * new TextEncoder().encode(path).length, 22) : 0
   if (files.length > 50 || files.some(f => !f.size) || total + overhead > (recipient ? 1e8 : 1e9)) return photoError(`Choose 1–50 non-empty files up to ${recipient ? '100 MB online' : '1 GB on Wi-Fi'}, including ZIP overhead.`)
-  const items = files.map((file, index) => paths
-    ? { file: new Blob([paths[index], '\0', file]), name: paths[index], kind: 32 }
-    : { file, name: file.name, kind: types.get(file.name.match(/\.([^.]+)$/)?.[1].toLowerCase()) })
+  const items = files.map((file, index) => {
+    const name = paths ? paths[index] : file.name
+    const kind = paths ? 32 : types.get(name.match(/\.([^.]+)$/)?.[1].toLowerCase())
+    if (paths) file = file.withPath ? file.withPath(name) : new Blob([name, '\0', file])
+    return { file, name, kind }
+  })
   if (items.some(i => !i.kind)) return photoError('Supported: ' + Array.from(types.keys()).join(', ').toUpperCase())
   for (const {file, kind, name} of items) {
     const mb = fileLimit(kind)
@@ -394,7 +397,7 @@ async function chooseFiles(files, paths = null) {
       const row = document.createElement('div')
       row.textContent = name
       selection.append(row)
-      if (kind === 1 && total <= 10 * 1048576) {
+      if (kind === 1 && file instanceof Blob && total <= 10 * 1048576) {
         const img = new Image()
         row.prepend(img)
         img.src = URL.createObjectURL(file)
@@ -436,7 +439,7 @@ async function stageFiles(items, total, options) {
       header.setUint32(4, offset)
       header.setUint8(8, kind)
       header.setUint32(9, file.size)
-      const bytes = await new Blob([header, file.slice(pos, pos + chunk)]).arrayBuffer()
+      const bytes = await new Blob([header, await file.slice(pos, pos + chunk)]).arrayBuffer()
       try {
         if (!preview.open || items !== selected) return
         await invoke('stage_files', bytes, options)
@@ -455,7 +458,7 @@ sendPhoto.onclick = async () => {
   try {
     const total = items.reduce((n, item) => n + item.file.size, 0)
     const options = { headers: { 'x-quickdrop-recipient': recipient ? 'other' : 'self' } }
-    if (total > 2 * 1048576 || items[0].kind === 32) {
+    if (total > 2 * 1048576 || items[0].kind === 32 || !(items[0].file instanceof Blob)) {
       await stageFiles(items, total, options)
       bytes = new ArrayBuffer(0)
     } else {

@@ -2,6 +2,8 @@
 //! and request a native picker, but cannot specify network or filesystem paths.
 mod discovery;
 mod files;
+#[cfg(target_os = "macos")]
+pub use files::finder;
 mod protocol;
 #[cfg(test)]
 mod tests;
