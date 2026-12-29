@@ -124,6 +124,7 @@ fn run_download(total: usize) {
             Ipv4Addr::LOCALHOST,
             false,
             Some(stage.finish().unwrap()),
+            None,
         )
         .await
         .unwrap();

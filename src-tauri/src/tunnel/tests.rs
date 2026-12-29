@@ -145,6 +145,7 @@ fn live_browser() {
             Ipv4Addr::LOCALHOST,
             true,
             Some(stage.finish().unwrap()),
+            None,
         )
         .await
         .unwrap();

@@ -42,6 +42,8 @@ struct Payload {
     bytes: Vec<u8>,
 }
 struct Transfer {
+    #[cfg(target_os = "macos")]
+    clipboard_change: Option<isize>,
     sender: Option<channel::Sender>,
     receipt: Option<Zeroizing<[u8; channel::RECEIPT_LEN]>>,
     payload: Option<Payload>,
@@ -175,6 +177,11 @@ async fn acknowledge(
         .is_some_and(|r| r.as_slice() == proof.as_ref())
     {
         transfer.finish("delivered");
+        #[cfg(target_os = "macos")]
+        if let Some(change) = transfer.clipboard_change.take() {
+            drop(transfer);
+            desktop::clear_if_unchanged(change);
+        }
         StatusCode::NO_CONTENT
     } else {
         StatusCode::GONE
@@ -191,23 +198,38 @@ async fn receive(State(shared): State<Shared>, packet: Bytes) -> impl axum::resp
     (headers, encrypted_claim(&shared, &packet))
 }
 
+#[cfg(test)]
 async fn start(
     current: &Current,
     note: String,
     ip: Ipv4Addr,
     recipient: bool,
 ) -> Result<Ticket, String> {
+    start_note(current, note, ip, recipient, None).await
+}
+
+async fn start_note(
+    current: &Current,
+    note: String,
+    ip: Ipv4Addr,
+    recipient: bool,
+    clipboard_change: Option<isize>,
+) -> Result<Ticket, String> {
     if note.trim().is_empty() || note.len() > 65536 {
         return Err("Enter a note up to 64 KB.".into());
     }
-    start_payload(
+    #[cfg(target_os = "macos")]
+    let clipboard_change = clipboard_change.filter(|&id| desktop::matches(id, &note));
+    start_with_batch(
         current,
-        Payload {
+        Some(Payload {
             mime: "text/plain; charset=utf-8",
             bytes: note.into_bytes(),
-        },
+        }),
         ip,
         recipient,
+        None,
+        clipboard_change,
     )
     .await
 }
@@ -233,7 +255,7 @@ async fn start_session(
     ip: Ipv4Addr,
     recipient: bool,
 ) -> Result<Ticket, String> {
-    start_with_batch(current, payload, ip, recipient, None).await
+    start_with_batch(current, payload, ip, recipient, None, None).await
 }
 
 async fn start_with_batch(
@@ -242,6 +264,7 @@ async fn start_with_batch(
     ip: Ipv4Addr,
     recipient: bool,
     large: Option<stream::Batch>,
+    _clipboard_change: Option<isize>,
 ) -> Result<Ticket, String> {
     let incoming = payload.is_none();
     if incoming && recipient {
@@ -286,6 +309,8 @@ async fn start_with_batch(
     let qr = qr_svg(&link)?;
     let (tx, rx) = oneshot::channel();
     let shared = Arc::new(Mutex::new(Transfer {
+        #[cfg(target_os = "macos")]
+        clipboard_change: _clipboard_change,
         sender: Some(sender),
         receipt: None,
         large,
@@ -482,8 +507,16 @@ async fn share(
     state: tauri::State<'_, Current>,
     note: String,
     recipient: bool,
+    clipboard_change: Option<isize>,
 ) -> Result<Ticket, String> {
-    let ticket = start(&state, note, interface(recipient)?, recipient).await?;
+    let ticket = start_note(
+        &state,
+        note,
+        interface(recipient)?,
+        recipient,
+        clipboard_change,
+    )
+    .await?;
     deliver(&state, ticket, recipient).await
 }
 fn route(headers: &header::HeaderMap) -> Result<bool, String> {
@@ -562,6 +595,7 @@ async fn share_files(
             interface(recipient)?,
             recipient,
             Some(batch),
+            None,
         )
         .await?;
         return deliver(&state, ticket, recipient).await;
@@ -608,7 +642,7 @@ fn shortcut_active(state: tauri::State<ShortcutActive>) -> bool {
     state.0
 }
 #[tauri::command]
-fn clipboard_text() -> Result<String, String> {
+fn clipboard_text() -> Result<(String, isize), String> {
     #[cfg(target_os = "macos")]
     {
         desktop::read()

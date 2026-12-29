@@ -20,14 +20,47 @@ let dismissedVersion
 let availableVersion
 const confirmUpdate = $('#confirm-update')
 let installing = false
-async function checkUpdate(skipVersion) {
-  if (installing) return
-  const version = await invoke('check_update').catch(() => null)
-  if (!version || version === dismissedVersion || version === skipVersion || installing || confirmUpdate.open) return
-  availableVersion = version
-  $('#download-update').textContent = 'Update now'
-  $('#update-message').textContent = `QuickDrop ${version} is available.`
-  $('#update').hidden = false
+const checkButton = $('#check-update')
+const checkStatus = $('#check-status')
+const helpUpdate = $('#help-update')
+let updateRequest
+async function checkUpdate(skipVersion, manual = false) {
+  if (installing || confirmUpdate.open) return
+  if (manual) {
+    checkButton.disabled = true
+    checkStatus.textContent = 'Checking for updates…'
+    helpUpdate.hidden = true
+  }
+  try {
+    updateRequest ??= invoke('check_update').finally(() => { updateRequest = null })
+    const version = await updateRequest
+    if (installing || confirmUpdate.open) return
+    if (!version) {
+      if (manual) checkStatus.textContent = 'QuickDrop is up to date.'
+      $('#update').hidden = helpUpdate.hidden = true
+      return
+    }
+    if (!manual && (version === dismissedVersion || version === skipVersion)) return
+    const message = `QuickDrop v${version} is available.`
+    availableVersion = version
+    $('#download-update').textContent = 'Update now'
+    $('#update-message').textContent = message
+    $('#update').hidden = false
+    if (manual) {
+      dismissedVersion = undefined
+      checkStatus.textContent = message
+      helpUpdate.hidden = false
+    }
+  } catch (error) {
+    if (manual) checkStatus.textContent = String(error)
+  } finally {
+    if (manual) checkButton.disabled = false
+  }
+}
+checkButton.onclick = () => checkUpdate(undefined, true)
+helpUpdate.onclick = () => {
+  $('#info').close()
+  $('#download-update').click()
 }
 $('#dismiss-update').onclick = () => {
   dismissedVersion = availableVersion
@@ -129,7 +162,13 @@ $('#clear').onclick = () => {
   editor.value = ''
   update()
 }
-$('#help').onclick = () => $('#info').showModal()
+$('#help').onclick = () => {
+  if (!checkButton.disabled) {
+    checkStatus.textContent = ''
+    helpUpdate.hidden = true
+  }
+  $('#info').showModal()
+}
 document.querySelectorAll('.close').forEach(button => {
   button.onclick = () => button.closest('dialog').close()
 })
@@ -209,7 +248,7 @@ async function shareText(fromClipboard) {
   editor.readOnly = true
   $('#clear').disabled = true
   try {
-    const note = fromClipboard ? await invoke('clipboard_text') : editor.value
+    const [note, clipboardChange] = fromClipboard ? await invoke('clipboard_text') : [editor.value, null]
     if (useOffline) {
       const image = await invoke('offline_qr', { note })
       $('#direct img').src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(image)
@@ -218,7 +257,7 @@ async function shareText(fromClipboard) {
     }
     if (sendOther && !await confirmInternet()) return
     sharing = sendOther
-    const result = await invoke('share', { note, recipient:sendOther })
+    const result = await invoke('share', { note, recipient:sendOther, clipboardChange })
     if (sendOther && !internet.open) { sharing = false; return invoke('cancel') }
     endConnect()
     showTicket(result, fromClipboard ? 'Scan for clipboard text' : 'Scan to open', 'text')
