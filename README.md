@@ -18,7 +18,13 @@
   <a href="#install">Install</a> · <a href="#first-transfer">Send to phone</a> · <a href="#receive-from-phone-v017">Receive from phone</a> · <a href="#file-types-and-privacy">File limits</a> · <a href="#privacy">Privacy</a> · <a href="#development">Development</a>
 </p>
 
-## What’s new in [v0.1.10](https://github.com/1-DARK/QuickDrop/releases/tag/v0.1.10)
+## What’s new in [v0.1.11](https://github.com/1-DARK/QuickDrop/releases/tag/v0.1.11)
+
+- **Someone** checks the internet link before sharing it. If DNS is slow, QuickDrop can wait for it to recover or try one fresh address.
+- See elapsed time during setup and a clear message when Cloudflare limits new links. Retry without retyping a note or selecting files again.
+- Only connection setup is retried automatically. The two-attempt OTP limit, one-time claim and 15-minute expiry are unchanged.
+
+### Previous release: [v0.1.10](https://github.com/1-DARK/QuickDrop/releases/tag/v0.1.10)
 
 - The phone receiver now has separate file cards, larger download and copy buttons, and icons for **WhatsApp**, **Email** and **X**.
 - Tap the half-circle next to **Encrypted** to choose **Light**, **Dark** or **System**. Your phone browser remembers the setting when local storage is available.
@@ -43,7 +49,7 @@ For Wi-Fi transfers, the phone needs internet on its first visit to load the [br
 | macOS · Apple Silicon | [QuickDrop-arm64.dmg](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-arm64.dmg) | Quit any running copy, open the disk image, and drag **QuickDrop** into **Applications**. |
 | Windows · x64 | [QuickDrop-Setup-x64.exe](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-Setup-x64.exe) | Run the installer for your user account, then open **QuickDrop** from Start. Requires the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). |
 
-**Community builds, including v0.1.10:** The Mac app is ad-hoc signed, not Apple notarized. The Windows installer has no publisher signature. Gatekeeper or SmartScreen may warn or block installation. In-app updates on both platforms still require a valid QuickDrop signature. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
+**Community builds, including v0.1.11:** The Mac app is ad-hoc signed, not Apple notarized. The Windows installer has no publisher signature. Gatekeeper or SmartScreen may warn or block installation. In-app updates on both platforms still require a valid QuickDrop signature. You can check both downloads against the [SHA-256 checksums](https://github.com/1-DARK/QuickDrop/releases/latest/download/SHA256SUMS).
 
 ### Updates
 
@@ -128,7 +134,7 @@ The QR fragment contains a private IPv4 endpoint, sender public key and one-time
 2. Send the complete link (including everything after `#`) or QR to the recipient. Choose **Show OTP** and give them the six digits separately, for example by voice.
 3. Keep QuickDrop open. The recipient enters the OTP in their browser. The link closes after one successful claim, two incorrect attempts across all devices, 15 minutes, or cancellation. Start a new share to try again.
 
-**Default relay mode:** Check the origin and path `https://1-dark.github.io/QuickDrop/receive/` before entering the OTP. v0.1.4 links have a `#v1.` fragment. Since v0.1.5, relay links use `#v2.`. The desktop and phone check tunnel readiness before use. Only readiness probes are retried, never an OTP submission. Anyone with both the link and OTP can claim the transfer.
+**Default relay mode:** Check the origin and path `https://1-dark.github.io/QuickDrop/receive/` before entering the OTP. v0.1.4 links have a `#v1.` fragment. Since v0.1.5, relay links use `#v2.`. The desktop waits briefly for DNS, then checks the temporary address before showing a link. If the first tunnel stops or stays unreachable, QuickDrop closes it and tries one fresh address. **Trying a new address** indicates that second attempt. Setup normally has a 45-second budget. If the system resolver cannot find an address, **Waiting for DNS** allows up to 75 extra seconds in total for cached lookup failures to expire. The address must then pass the HTTPS check. You can cancel at any time. If Cloudflare rate-limits link creation, QuickDrop stops automatic retries and pauses new relay requests for one minute. Wait a few minutes or use Wi-Fi. The phone also checks readiness before sending the code. QuickDrop never automatically resubmits an OTP or a claim. Anyone with both the link and OTP can claim the transfer.
 
 **Direct HTTPS mode (v0.1.5):** To serve the receiver and transfer directly without GitHub Pages or Cloudflare, add `"internetHost":"send.example.org","internetPort":8443` to the same `network.json` object. Use your own reachable DNS name and trusted `internet-chain.pem` and `internet-key.pem` as above. The port defaults to 8443. Route that external TCP port to the same port on your desktop’s private IPv4 interface using infrastructure you control. QuickDrop does not configure your firewall or router. This exposes your network address to the recipient and requires inbound connectivity. The link should point to your configured HTTPS host. Direct mode never falls back to a relay on connection failure. GitHub update checks are separate.
 
@@ -214,7 +220,12 @@ Each transfer has a fresh desktop key pair. The browser generates a fresh key pa
 | `./package-dmg.sh` | Builds and verifies the macOS disk image. |
 | `./package-windows.sh` | Builds the x64 NSIS installer with the matching WebView2 loader DLL. |
 
-Packaging scripts fetch checksum-pinned cloudflared binaries (Apple Silicon or Windows x64) into the build cache. For development run `./packaging/tunnel.sh mac` or `./packaging/tunnel.sh windows` before using internet sharing. The opt-in live sample test uses a public tunnel and is excluded from regular tests.
+Packaging scripts fetch checksum-pinned cloudflared binaries (Apple Silicon or Windows x64) into the build cache. For development run `./packaging/tunnel.sh mac` or `./packaging/tunnel.sh windows` before using internet sharing. The opt-in tests below create public tunnels with generated samples only. The second test needs Chrome and `playwright-core` resolvable by Node. It opens the hosted receiver, checks a wrong OTP followed by the correct OTP, downloads a two-chunk file, verifies the bytes and confirms delivery. Neither test runs in the regular suite.
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml --bin quickdrop tunnel::live_sample -- --ignored --exact --nocapture
+cargo test --locked --manifest-path src-tauri/Cargo.toml --bin quickdrop tunnel::tests::live_browser -- --ignored --exact --nocapture
+```
 
 For Windows packaging, install the `x86_64-pc-windows-gnu` Rust target, MinGW-w64 cross tools, and NSIS 3. Make sure the linker, resource compiler, `dlltool`, and `makensis` are on `PATH`.
 

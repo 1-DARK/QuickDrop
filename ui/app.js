@@ -65,6 +65,15 @@ function confirmInternet() {
     connect.onclick = () => {
       connect.disabled = true
       connect.textContent = 'Connecting…'
+      const started = performance.now()
+      const timer = setInterval(async () => {
+        const status = await invoke('status').catch(() => null)
+        if (!internet.open || !connect.disabled || !status) return
+        const seconds = Math.floor((performance.now() - started) / 1000)
+        const phase = {retrying: 'Trying a new address…', waiting_for_dns: 'Waiting for DNS…'}[status[0]] || 'Connecting…'
+        connect.textContent = `${phase} ${seconds}s`
+      }, 1000)
+      internet.addEventListener('close', () => clearInterval(timer), {once:true})
       resolve(true)
     }
     internet.onclose = () => {
@@ -183,6 +192,11 @@ if (mac) {
     if (!active) $('#mac-help').textContent = badge.title
   })
 }
+$('#retry-note').onclick = () => {
+  $('#error').close()
+  shareText(false)
+}
+$('#error').onclose = () => { $('#retry-note').hidden = true }
 save.onclick = () => shareText(false)
 clipboard.onclick = () => shareText(true)
 async function shareText(fromClipboard) {
@@ -211,6 +225,7 @@ async function shareText(fromClipboard) {
   } catch (error) {
     if (sharing && !internet.open) { sharing = false; return }
     endConnect()
+    $('#retry-note').hidden = !sendOther || fromClipboard
     $('#error p').textContent = String(error)
     $('#error').showModal()
   } finally {
@@ -396,6 +411,7 @@ async function chooseFiles(files, paths = null) {
 }
 preview.onclose = () => {
   $('#prepare-progress').hidden = true
+  sendPhoto.textContent = recipient ? 'Continue to internet share' : 'Share over Wi-Fi'
   $('#photo-route').textContent = recipient ? 'This transfer uses the internet.' : 'Use trusted Wi-Fi.'
   for (const img of selection.querySelectorAll('img')) URL.revokeObjectURL(img.src)
   selection.replaceChildren()
@@ -477,7 +493,12 @@ sendPhoto.onclick = async () => {
       return
     }
     endConnect()
-    if (preview.open) {
+    if (preview.open && recipient && selected === items) {
+      $('#prepare-progress').hidden = true
+      $('#photo-route').textContent = String(error)
+      sendPhoto.textContent = 'Retry internet share'
+      sendPhoto.disabled = false
+    } else if (preview.open) {
       preview.close()
       photoError(error)
     }

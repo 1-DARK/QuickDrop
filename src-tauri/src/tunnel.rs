@@ -35,7 +35,29 @@ fn executable() -> Result<std::path::PathBuf, String> {
     Err("Internet helper missing. Reinstall the complete QuickDrop package.".into())
 }
 
-fn launch(origin: &str) -> Result<(Tunnel, mpsc::Receiver<String>), String> {
+enum HelperEvent {
+    Registered(String),
+    RateLimited,
+}
+
+// Do not log cloudflared output: it can include temporary hostnames and URLs.
+fn rate_limited(line: &str) -> bool {
+    let text = line.to_ascii_lowercase();
+    [
+        "quick tunnel provisioning failed with status 429",
+        "too many requests",
+        "status_code=429",
+        "status code 429",
+        "status code: 429",
+        "status=429",
+        "http 429",
+        "error code: 1015",
+    ]
+    .iter()
+    .any(|marker| text.contains(marker))
+}
+
+fn launch(origin: &str) -> Result<(Tunnel, mpsc::Receiver<HelperEvent>), String> {
     let mut cmd = Command::new(executable()?);
     #[cfg(windows)]
     {
@@ -69,6 +91,10 @@ fn launch(origin: &str) -> Result<(Tunnel, mpsc::Receiver<String>), String> {
         let mut ready = false;
         for line in BufReader::new(log).lines().map_while(Result::ok) {
             if !ready {
+                if rate_limited(&line) {
+                    let _ = tx.send(HelperEvent::RateLimited);
+                    break;
+                }
                 for word in line.split_whitespace() {
                     if let Some(host) = word
                         .strip_prefix("https://")
@@ -83,7 +109,7 @@ fn launch(origin: &str) -> Result<(Tunnel, mpsc::Receiver<String>), String> {
                 }
                 if line.contains("Registered tunnel connection") {
                     if let Some(link) = url.take() {
-                        let _ = tx.send(link);
+                        let _ = tx.send(HelperEvent::Registered(link));
                         ready = true;
                     }
                 }
@@ -91,6 +117,183 @@ fn launch(origin: &str) -> Result<(Tunnel, mpsc::Receiver<String>), String> {
         }
     });
     Ok((Tunnel(child), rx))
+}
+
+const CANCELLED: &str = "Sharing cancelled.";
+const UNREACHABLE: &str = "Could not reach either temporary internet address. Check your connection and DNS, then try again or use Wi-Fi.";
+const DNS_FAILED: &str =
+    "The temporary address still can’t be resolved. Check your internet connection or use Wi-Fi.";
+const RESOLVING: &str = "waiting_for_dns";
+const LIMITED: &str = "Cloudflare is limiting new internet links. Wait a few minutes before trying again, or use Wi-Fi.";
+static RATE_LIMITED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn throttle() -> SetupError {
+    *RATE_LIMITED_AT.lock().unwrap() = Some(Instant::now());
+    SetupError::RateLimited
+}
+
+// Share a single cache-cycle allowance across both addresses. Don't start a
+// second tunnel while the first may simply have a cached negative DNS answer.
+const DNS_GRACE: Duration = Duration::from_secs(75);
+
+#[derive(Debug, PartialEq)]
+enum SetupError {
+    Retry(&'static str),
+    Stop(String),
+    RateLimited,
+}
+
+type SetupResult = Result<String, SetupError>;
+
+async fn wait_for_setup<F>(
+    state: &Shared,
+    setup: F,
+    budget: Duration,
+    grace: &mut Duration,
+) -> SetupResult
+where
+    F: std::future::Future<Output = SetupResult>,
+{
+    tokio::pin!(setup);
+    if let Ok(result) = tokio::time::timeout(budget, &mut setup).await {
+        return result;
+    }
+    if state.lock().unwrap().status != RESOLVING || grace.is_zero() {
+        return Err(SetupError::Retry(UNREACHABLE));
+    }
+    // Resume the same future. Restarting it would discard the very hostname
+    // whose DNS entry we are waiting for and restart the cache race.
+    tokio::time::timeout(std::mem::take(grace), setup)
+        .await
+        .unwrap_or(Err(SetupError::Retry(DNS_FAILED)))
+}
+
+// Only unpublished tunnels may be replaced. Reuse the same waiting transfer,
+// never a submitted claim, so retries cannot reset OTP attempts or expiry.
+async fn connect_with_retry<F, Fut>(state: &Shared, mut connect: F) -> Result<String, String>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = SetupResult>,
+{
+    let mut last_error = UNREACHABLE;
+    let mut grace = DNS_GRACE;
+    for (phase, seconds) in [("connecting", 22), ("retrying", 23)] {
+        {
+            let mut t = state.lock().unwrap();
+            t.expire();
+            if t.payload.is_none() || !matches!(t.status, "waiting" | "connecting" | RESOLVING) {
+                return Err(CANCELLED.into());
+            }
+            t.status = phase;
+        }
+        let result =
+            wait_for_setup(state, connect(), Duration::from_secs(seconds), &mut grace).await;
+        let mut t = state.lock().unwrap();
+        t.expire();
+        if !matches!(t.status, "connecting" | "retrying" | RESOLVING) || t.payload.is_none() {
+            return Err(CANCELLED.into());
+        }
+        let error = match result {
+            Ok(host) => {
+                t.status = "waiting";
+                return Ok(host);
+            }
+            Err(error) => error,
+        };
+        // Stop and reap the old helper before starting another one. Never hold
+        // the transfer lock while waiting for the child process to exit.
+        let failed = t.tunnel.take();
+        drop(t);
+        drop(failed);
+        match error {
+            SetupError::RateLimited => return Err(LIMITED.into()),
+            SetupError::Stop(message) => return Err(message),
+            SetupError::Retry(message) => last_error = message,
+        }
+    }
+    Err(last_error.into())
+}
+
+async fn ready_host(
+    state: &Shared,
+    client: &reqwest::Client,
+    origin: &str,
+    path: &str,
+) -> SetupResult {
+    let (helper, rx) = launch(origin).map_err(SetupError::Stop)?;
+    {
+        let mut t = state.lock().unwrap();
+        if t.payload.is_none() {
+            return Err(SetupError::Stop(CANCELLED.into()));
+        }
+        t.tunnel = Some(helper);
+    }
+    let host = loop {
+        if state.lock().unwrap().payload.is_none() {
+            return Err(SetupError::Stop(CANCELLED.into()));
+        }
+        match rx.try_recv() {
+            Ok(HelperEvent::Registered(host)) => break host,
+            Ok(HelperEvent::RateLimited) => return Err(throttle()),
+            Err(mpsc::TryRecvError::Empty) => tokio::time::sleep(Duration::from_millis(250)).await,
+            Err(_) => {
+                return Err(SetupError::Retry(
+                    "The internet helper stopped. Check your connection and try again.",
+                ))
+            }
+        }
+    };
+    // Cloudflare can register the tunnel before publishing the DNS record.
+    // Avoid immediately seeding a negative DNS cache. Only retry GET /ready.
+    let domain = format!("{host}.trycloudflare.com");
+    let probe = format!("https://{domain}/{path}/ready");
+    let phase = state.lock().unwrap().status;
+    let mut delay = if phase == "retrying" { 6 } else { 2 };
+    loop {
+        tokio::time::sleep(Duration::from_secs(delay)).await;
+        if state.lock().unwrap().payload.is_none() {
+            return Err(SetupError::Stop(CANCELLED.into()));
+        }
+        if matches!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected)) {
+            return Err(SetupError::Retry(
+                "The internet helper stopped before the link was ready.",
+            ));
+        }
+        let check = client.get(&probe).send().await;
+        if check
+            .as_ref()
+            .is_ok_and(|r| r.status() == StatusCode::NO_CONTENT)
+        {
+            return Ok(host);
+        }
+        if check
+            .as_ref()
+            .is_ok_and(|r| r.status() == StatusCode::TOO_MANY_REQUESTS)
+        {
+            return Err(throttle());
+        }
+        {
+            // A TLS error, HTTP error or slow response alone must not trigger
+            // the DNS grace period. Use the operating system's resolver only.
+            let unresolved = check
+                .as_ref()
+                .is_err_and(|e| e.is_connect() || e.is_timeout())
+                && matches!(
+                    tokio::time::timeout(
+                        Duration::from_secs(2),
+                        tokio::net::lookup_host((domain.as_str(), 443))
+                    )
+                    .await,
+                    Ok(Err(_))
+                );
+            let mut t = state.lock().unwrap();
+            if t.payload.is_none() {
+                return Err(SetupError::Stop(CANCELLED.into()));
+            }
+            t.status = if unresolved { RESOLVING } else { phase };
+        }
+        delay = (delay + 1).min(4);
+    }
 }
 
 pub async fn publish(current: &Current, mut ticket: Ticket) -> Result<Ticket, String> {
@@ -107,63 +310,38 @@ pub async fn publish(current: &Current, mut ticket: Ticket) -> Result<Ticket, St
     if !origin.starts_with("http://127.0.0.1:") {
         return Err("Invalid internet share.".into());
     }
-    let (helper, rx) = launch(origin)?;
     {
-        let mut s = state.lock().unwrap();
+        let s = state.lock().unwrap();
         if s.sender.as_ref().map(channel::Sender::public).as_ref() != Some(&ticket.public_key)
             || s.token.is_some()
         {
-            return Err("Sharing cancelled.".into());
+            return Err(CANCELLED.into());
         }
-        s.tunnel = Some(helper);
     }
-    let until = Instant::now() + Duration::from_secs(45);
+    if RATE_LIMITED_AT
+        .lock()
+        .unwrap()
+        .is_some_and(|time| time.elapsed() < Duration::from_secs(60))
+    {
+        return Err(LIMITED.into());
+    }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(4))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "Could not check tunnel readiness.")?;
-    let mut hostname = None;
-    loop {
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        if state.lock().unwrap().payload.is_none() {
-            return Err("Sharing cancelled.".into());
-        }
-        if Instant::now() >= until {
-            return Err("The tunnel did not become ready. Try again or use Wi-Fi.".into());
-        }
-        if hostname.is_none() {
-            match rx.try_recv() {
-                Ok(host) => hostname = Some(host),
-                Err(mpsc::TryRecvError::Empty) => continue,
-                Err(_) => return Err("The tunnel helper stopped. Check your connection.".into()),
-            }
-        }
-        let host = hostname.as_deref().unwrap();
-        // Registration can precede DNS propagation. Only retry a harmless probe,
-        // never the OTP or a one-shot download.
-        let probe = format!("https://{host}.trycloudflare.com/{path}/ready");
-        if !client
-            .get(probe)
-            .send()
-            .await
-            .is_ok_and(|res| res.status() == StatusCode::NO_CONTENT)
-        {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            continue;
-        }
-        if state.lock().unwrap().payload.is_none() {
-            return Err("Sharing cancelled.".into());
-        }
-        let url = format!(
-            "https://1-dark.github.io/QuickDrop/receive/#v2.{host}.{path}.{}",
-            ticket.public_key
-        );
-        ticket.qr = super::qr_svg(&url)?;
-        ticket.url = url;
-        return Ok(ticket);
-    }
+    let host = connect_with_retry(&state, || ready_host(&state, &client, origin, path)).await?;
+    let url = format!(
+        "https://1-dark.github.io/QuickDrop/receive/#v2.{host}.{path}.{}",
+        ticket.public_key
+    );
+    ticket.qr = super::qr_svg(&url)?;
+    ticket.url = url;
+    Ok(ticket)
 }
+
+#[cfg(test)]
+mod tests;
 
 #[test]
 #[ignore = "Creates a public test link for a generated sample only"]
@@ -171,11 +349,14 @@ fn live_sample() {
     use std::process::Command;
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let current = Current::default();
+        let started = Instant::now();
         let sample = "QuickDrop test";
         let local = start(&current, sample.into(), Ipv4Addr::LOCALHOST, true)
             .await
             .unwrap();
         let ticket = publish(&current, local).await.unwrap();
+        println!("Link ready in {:.2?}", started.elapsed());
+        let sent = Instant::now();
         let state = current.0.lock().unwrap().clone().unwrap();
         let fragment = ticket.url.split_once("#v2.").unwrap().1;
         let fields: Vec<_> = fragment.split('.').collect();
@@ -218,6 +399,7 @@ fn live_sample() {
             .unwrap();
         assert_eq!(res.status(), StatusCode::NO_CONTENT);
         assert_eq!(state.lock().unwrap().status, "delivered");
+        println!("Note delivered and confirmed in {:.2?}", sent.elapsed());
         tokio::time::sleep(Duration::from_secs(5)).await;
         assert!(state.lock().unwrap().tunnel.is_none());
     });

@@ -113,7 +113,8 @@
 <h2>Send to someone</h2>
 <p>Anyone with the link and your six-digit OTP can receive this once. Two wrong attempts close the link.</p>
 <p>By default, GitHub Pages serves the receiver and Cloudflare relays encrypted data. Direct HTTPS uses your own configured host instead. Keep QuickDrop open.</p>
-<button id="connect" class="primary">Create internet link</button>
+<p>QuickDrop checks the link before sharing it. Setup normally takes up to 45 seconds. If DNS is delayed, it can take up to 2 minutes.</p>
+<button id="connect" class="primary" aria-live="polite">Create internet link</button>
 <button class="close">Cancel</button>
 </dialog>
 <dialog id="ticket">
@@ -133,5 +134,5 @@
 <p id="timer" role="status"></p>
 <button class="close">Back to note</button>
 </dialog>
-<dialog id="error"><h2>Can’t share yet</h2><p></p><button class="close">Back to note</button></dialog>
+<dialog id="error"><h2>Can’t share yet</h2><p></p><button id="retry-note" class="primary" hidden>Try again</button><button class="close">Back to note</button></dialog>
 </body></html>
