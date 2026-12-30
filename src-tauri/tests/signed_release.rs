@@ -21,6 +21,8 @@ fn signed_release() {
     for (platform, file) in [
         ("darwin-aarch64", "QuickDrop.app.tar.gz"),
         ("windows-x86_64", "QuickDrop-Setup-x64.exe"),
+        ("linux-x86_64-deb", "QuickDrop-linux-amd64.deb"),
+        ("linux-x86_64-appimage", "QuickDrop-linux-amd64.AppImage"),
     ] {
         assert_eq!(
             release.download_url(platform).unwrap().as_str(),

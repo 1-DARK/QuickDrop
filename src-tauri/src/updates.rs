@@ -6,17 +6,19 @@ fn newer_stable(current: &Version, candidate: &Version) -> bool {
     candidate.pre.is_empty() && candidate.cmp_precedence(current).is_gt()
 }
 
+const UNSUPPORTED: &str = "Updates are only available in supported QuickDrop installations.";
+
+const DEB: &str = "linux-x86_64-deb";
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod linux;
+
 async fn latest(app: &tauri::AppHandle) -> Result<Option<Update>, &'static str> {
-    const UNSUPPORTED: &str = if cfg!(target_os = "linux") {
-        "On Linux, download the latest .deb from github.com/1-DARK/QuickDrop/releases and install it with apt."
-    } else {
-        "Updates are only available in supported QuickDrop installations."
-    };
     // Only packaged builds on supported targets may replace themselves.
     if cfg!(debug_assertions)
         || !cfg!(any(
             all(target_os = "macos", target_arch = "aarch64"),
-            all(target_os = "windows", target_arch = "x86_64")
+            all(target_os = "windows", target_arch = "x86_64"),
+            all(target_os = "linux", target_arch = "x86_64")
         ))
     {
         return Err(UNSUPPORTED);
@@ -28,7 +30,10 @@ async fn latest(app: &tauri::AppHandle) -> Result<Option<Update>, &'static str> 
     {
         return Err(UNSUPPORTED);
     }
-    app.updater_builder()
+    let builder = app.updater_builder();
+    #[cfg(target_os = "linux")]
+    let builder = builder.target(linux::target(app)?);
+    builder
         .timeout(Duration::from_secs(180))
         .version_comparator(|current, release| newer_stable(&current, &release.version))
         .build()
@@ -38,13 +43,25 @@ async fn latest(app: &tauri::AppHandle) -> Result<Option<Update>, &'static str> 
         .map_err(|_| "Couldn’t check for updates. Check your internet connection and try again.")
 }
 
-#[tauri::command]
-pub async fn check_update(app: tauri::AppHandle) -> Result<Option<String>, &'static str> {
-    Ok(latest(&app).await?.map(|update| update.version))
+#[derive(serde::Serialize)]
+pub struct AvailableUpdate {
+    version: String,
+    deb: bool,
 }
 
 #[tauri::command]
-pub async fn install_update(app: tauri::AppHandle, version: String) -> Result<(), &'static str> {
+pub async fn check_update(app: tauri::AppHandle) -> Result<Option<AvailableUpdate>, &'static str> {
+    Ok(latest(&app).await?.map(|update| AvailableUpdate {
+        version: update.version,
+        deb: update.target == DEB,
+    }))
+}
+
+#[tauri::command]
+pub async fn install_update(
+    app: tauri::AppHandle,
+    version: String,
+) -> Result<String, &'static str> {
     // Recheck the manifest; never accept a download URL or signature from the webview.
     let update = latest(&app)
         .await?
@@ -54,7 +71,14 @@ pub async fn install_update(app: tauri::AppHandle, version: String) -> Result<()
         .download(|_, _| {}, || {})
         .await
         .map_err(|_| "Could not download or verify the update.")?;
-    // Windows exits into NSIS; macOS returns after replacing the bundle.
+    // Never replace a package-managed executable or request a password ourselves.
+    #[cfg(target_os = "linux")]
+    if update.target == DEB {
+        return tokio::task::spawn_blocking(move || linux::open_installer(&bytes, &version))
+            .await
+            .map_err(|_| "Could not open the Ubuntu installer.")?;
+    }
+    // Windows exits into NSIS; macOS and AppImage restart after replacement.
     update
         .install(bytes)
         .map_err(|_| "Could not install the update.")?;

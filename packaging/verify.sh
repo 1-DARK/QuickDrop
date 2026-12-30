@@ -25,4 +25,10 @@ codesign --verify --deep --strict QuickDrop.app
 "$archive_tool" x -so "$win" cloudflared.exe | cmp - src-tauri/target/tunnel/cloudflared.exe
 "$archive_tool" x -so "$win" QuickDrop.exe | cmp - "$binary"
 "$archive_tool" x -so "$win" WebView2Loader.dll | cmp - "$target/WebView2Loader.dll"
-(cd dist && shasum -a 256 "$(basename "$mac")" "$(basename "$win")" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+(
+  cd dist
+  shasum -a 256 QuickDrop-linux-amd64.deb QuickDrop-linux-amd64.AppImage | cmp - linux.sha256
+  shasum -a 256 "$(basename "$mac")" "$(basename "$win")" > SHA256SUMS
+  cat linux.sha256 >> SHA256SUMS
+  shasum -a 256 -c SHA256SUMS
+)

@@ -58,15 +58,27 @@ grep '  QuickDrop-linux-amd64\.deb$' SHA256SUMS | sha256sum --check - &&
 
 The installer runs only if the checksum matches. Launch **QuickDrop** from Applications or run `quickdrop` in a terminal. To uninstall, run `sudo apt remove quickdrop`.
 
+**AppImage alternative (Ubuntu 24.04 x64):** Download [QuickDrop-linux-amd64.AppImage](https://github.com/1-DARK/QuickDrop/releases/latest/download/QuickDrop-linux-amd64.AppImage) if you prefer updates without administrator access. Keep it in a writable folder. It uses the system GTK 3 and WebKitGTK 4.1 libraries. With the release’s `SHA256SUMS` in the same folder, run:
+
+```sh
+grep '  QuickDrop-linux-amd64\.AppImage$' SHA256SUMS | sha256sum --check - &&
+  chmod +x QuickDrop-linux-amd64.AppImage &&
+  ./QuickDrop-linux-amd64.AppImage
+```
+
 ### Share from Finder (macOS)
 
 Open the installed QuickDrop app once. Select files or a folder in Finder and choose **Share → QuickDrop**. If it’s missing, choose **Edit Extensions…** in the Share menu and enable QuickDrop. Choose **Nearby**, **Phone · Wi-Fi**, or **Internet link** and review before sending. Finder selections follow Nearby’s file-name rules and skip dot-prefixed entries inside folders. Phone and link size limits still apply.
 
 ### Updates
 
-**Ubuntu:** Download the newer `.deb` and its checksums, then repeat the [installation steps](#install-on-ubuntu). The preview has no in-app installer.
+Supported builds check GitHub Releases at launch and every six hours. **Later** hides that version until restart. Open **Help → Check for updates** to check again, even after dismissing the notification. QuickDrop verifies the downloaded update’s signature and version. Copy any unsaved draft before restarting.
 
-**Mac and Windows:** Supported builds check GitHub Releases at launch and every six hours. **Later** hides that version until restart. To check again anytime, open **Help → Check for updates**, even if you dismissed the notification. Before choosing **Update now → Install update**, copy any draft you need to keep. QuickDrop verifies the update signature and version before installation. macOS restarts the app; Windows opens the installer. Versions before v0.1.2 need a manual update.
+- **Ubuntu `.deb`:** Choose **Download update → Download .deb**. QuickDrop saves the verified package in Downloads and asks Ubuntu to open it. Approve installation in Ubuntu, then restart QuickDrop. If no installer opens, use the downloaded file with `sudo apt install ./<filename>.deb` from Downloads, replacing `<filename>` with its actual name.
+- **AppImage:** Choose **Update now → Install update**. QuickDrop replaces the AppImage and restarts. Keep the file and its directory writable.
+- **Mac and Windows:** Choose **Update now → Install update**. macOS restarts the app; Windows opens the installer.
+
+**One-time manual upgrade:** Ubuntu v0.2.3 and v0.2.4 do not check for updates. Install [v0.2.5 or later](#install-on-ubuntu) manually once to enable future checks. Mac and Windows versions before v0.1.2 also need a manual update.
 
 ## Nearby: laptop to laptop
 
@@ -290,17 +302,17 @@ GitHub Pages serves `/docs` from the separate `receiver` branch, not `main`. Rev
 | :--- | :--- |
 | `./package-mac.sh` | Builds an ad-hoc signed `QuickDrop.app` on Apple Silicon. Quit any running copy first. |
 | `./package-dmg.sh` | Builds the app and verifies `dist/QuickDrop-arm64.dmg`. |
-| `./package-linux.sh` | Builds `dist/QuickDrop-linux-amd64.deb` and its SHA-256 checksum on Ubuntu 24.04 x64. |
+| `./package-linux.sh` | Builds the `.deb`, AppImage, `linux-version.txt` and `linux.sha256` in `dist/` on Ubuntu 24.04 x64. |
 | `./package-windows.sh` | Builds `dist/QuickDrop-Setup-x64.exe` with the WebView2 loader and tunnel helper. |
-| `./packaging/verify.sh` | Checks packaged binaries against build outputs and writes installer checksums. Requires both builds and `7zz` or `SEVENZIP`. |
+| `./packaging/verify.sh` | Checks packaged binaries against build outputs and writes installer checksums. Requires all three platform builds and `7zz` or `SEVENZIP`. |
 
 For the Linux preview, install stable Rust and run these commands on Ubuntu 24.04 x64:
 
 ```sh
 sudo apt update
-sudo apt install build-essential curl ca-certificates libdigest-sha-perl python3 pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libwayland-dev dpkg-dev desktop-file-utils
+sudo apt install build-essential curl ca-certificates libdigest-sha-perl python3 pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libwayland-dev dpkg-dev desktop-file-utils squashfs-tools
 ./package-linux.sh
-(cd dist && sha256sum -c QuickDrop-linux-amd64.deb.sha256)
+(cd dist && sha256sum -c linux.sha256)
 sudo apt install ./dist/QuickDrop-linux-amd64.deb
 ```
 
@@ -317,12 +329,12 @@ Windows cross-packaging requires `rustup target add x86_64-pc-windows-gnu`, MinG
 2. Merge into `main`. Verify CI on that exact commit and check that the deployed receiver matches `docs/receive/`.
 3. Choose the appropriate release process below. Never fall back to a community build automatically after a publisher signing error.
 
-**Community release (local only):** From a clean checkout on Apple Silicon, build both installers and run `node packaging/sign-updates.mjs --community`. This verifies packaging, creates `QuickDrop.app.tar.gz`, signs both updater artifacts and tests `latest.json` against the configured public key. It uses `npx` and, by default, `~/.tauri/quickdrop.key` and its `.pub` file. For Linux, download the `quickdrop-linux-amd64` artifact from the tested main commit into `dist/`. After signing the other installers, run `(cd dist && sha256sum -c QuickDrop-linux-amd64.deb.sha256 && sha256sum QuickDrop-linux-amd64.deb >> SHA256SUMS)` (use `shasum -a 256` on macOS). Include the `.deb` with the other assets. Check the release asset hashes before publishing. Target the tested commit and disclose the missing platform signatures and notarization.
+**Community release (local only):** From a clean checkout on Apple Silicon, build the Mac and Windows installers. Download the `quickdrop-linux-amd64` CI artifact from the tested main commit and extract all four files into `dist/` **before signing**. Run `node packaging/sign-updates.mjs --community`. This checks Linux versions and hashes, creates `QuickDrop.app.tar.gz`, signs all four updater artifacts and tests `latest.json` against the configured public key. It uses `npx` and, by default, `~/.tauri/quickdrop.key` and its `.pub` file. Do not replace any installer after signing. Check the release asset hashes before publishing. Target the tested commit and disclose the missing platform signatures and notarization.
 
 **Publisher-signed release:** Restrict the GitHub `release` environment to `main` and require approval. Configure `TAURI_SIGNING_PRIVATE_KEY` and the platform credentials required by [sign-platforms.sh](packaging/sign-platforms.sh): `MAC_CERT_P12_B64`, `MAC_CERT_PASSWORD`, `MAC_SIGN_IDENTITY`, `APPLE_API_KEY_P8_B64`, `APPLE_KEY_ID`, `APPLE_ISSUER_ID`, `WIN_CERT_PFX_B64` and `WIN_CERT_PASSWORD`. Never commit private keys. Back up the updater key securely; installed clients trust the public key in [tauri.conf.json](src-tauri/tauri.conf.json).
 
 Run **Actions → Release → Run workflow** on `main` with the new version **without** `v`. Do not create the tag first. The workflow checks the version, reruns CI, signs and notarizes the Mac build, checks Authenticode and timestamp trust on Windows, verifies updater signatures and publishes the tested commit. A push alone does not publish.
 
-Both processes publish six assets: `QuickDrop-arm64.dmg`, `QuickDrop-Setup-x64.exe`, `QuickDrop-linux-amd64.deb`, `QuickDrop.app.tar.gz`, `latest.json` and `SHA256SUMS`.
+Both processes publish seven assets: `QuickDrop-arm64.dmg`, `QuickDrop-Setup-x64.exe`, `QuickDrop-linux-amd64.deb`, `QuickDrop-linux-amd64.AppImage`, `QuickDrop.app.tar.gz`, `latest.json` and `SHA256SUMS`.
 
 </details>
