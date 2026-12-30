@@ -14,6 +14,13 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/1-DARK/QuickDrop/releases"><img src="https://img.shields.io/github/downloads/1-DARK/QuickDrop/QuickDrop-arm64.dmg.svg?displayAssetName=false&amp;label=macOS%20downloads&amp;color=08765b" alt="macOS installer downloads across all releases"></a>
+  <a href="https://github.com/1-DARK/QuickDrop/releases"><img src="https://img.shields.io/github/downloads/1-DARK/QuickDrop/QuickDrop-Setup-x64.exe.svg?displayAssetName=false&amp;label=Windows%20downloads&amp;color=08765b" alt="Windows installer downloads across all releases"></a>
+  <a href="https://github.com/1-DARK/QuickDrop/releases"><img src="https://img.shields.io/github/downloads/1-DARK/QuickDrop/QuickDrop-linux-amd64.deb.svg?displayAssetName=false&amp;label=Ubuntu%20downloads&amp;color=08765b" alt="Ubuntu installer downloads across all releases"></a>
+  <br>Installer downloads across all GitHub releases, not unique users. Includes repeat downloads and Windows updates.
+</p>
+
+<p align="center">
   <a href="#install">Install</a> · <a href="#nearby-laptop-to-laptop">Nearby</a> · <a href="#first-transfer">Phone sharing</a> · <a href="#file-types-and-privacy">File limits</a> · <a href="#privacy">Privacy</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="#development">Development</a>
 </p>
 
