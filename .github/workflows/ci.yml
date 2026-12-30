@@ -65,26 +65,35 @@ jobs:
       - name: Install Linux build and desktop test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libwayland-dev dpkg-dev desktop-file-utils xvfb xauth xdotool dbus-x11
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libwayland-dev dpkg-dev desktop-file-utils xvfb xauth xdotool dbus-x11 squashfs-tools
       - run: cargo test --locked --release --manifest-path src-tauri/Cargo.toml
       - run: ./package-linux.sh
-      - name: Launch the packaged app on a virtual display
+      - name: Launch both Linux packages on virtual displays
         run: |
           dpkg-deb -x dist/QuickDrop-linux-amd64.deb "$RUNNER_TEMP/linux-test"
-          dbus-run-session -- xvfb-run -a sh -ec '
-            "$RUNNER_TEMP/linux-test/usr/bin/quickdrop" &
-            pid=$!
-            trap "kill $pid 2>/dev/null || true" EXIT
-            timeout 45 xdotool search --sync --all --onlyvisible --pid "$pid" --name QuickDrop
-            kill -0 "$pid"
-          '
+          (cd dist && sha256sum -c linux.sha256)
+          launch() {
+            dbus-run-session -- xvfb-run -a sh -ec '
+              "$@" &
+              pid=$!
+              trap "kill $pid 2>/dev/null || true" EXIT
+              timeout 45 xdotool search --sync --onlyvisible --name QuickDrop
+              kill -0 "$pid"
+            ' sh "$@"
+          }
+          launch "$RUNNER_TEMP/linux-test/usr/bin/quickdrop"
+          launch dist/QuickDrop-linux-amd64.AppImage --appimage-extract-and-run
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: quickdrop-linux-amd64
           retention-days: 7
           if-no-files-found: error
           compression-level: 0
-          path: dist/QuickDrop-linux-amd64.deb*
+          path: |
+            dist/QuickDrop-linux-amd64.deb
+            dist/QuickDrop-linux-amd64.AppImage
+            dist/linux-version.txt
+            dist/linux.sha256
 
   windows:
     name: Windows x64 tests

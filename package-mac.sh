@@ -26,8 +26,8 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>LSHandlerRank</key><string>Alternate</string>
 <key>LSItemContentTypes</key><array><string>public.data</string><string>public.folder</string></array>
 </dict></array>
-<key>CFBundleVersion</key><string>17</string>
-<key>CFBundleShortVersionString</key><string>0.2.4</string>
+<key>CFBundleVersion</key><string>18</string>
+<key>CFBundleShortVersionString</key><string>0.2.5</string>
 <key>NSLocalNetworkUsageDescription</key><string>QuickDrop discovers nearby laptops and shares notes and files with devices on your local network.</string>
 <key>NSBonjourServices</key><array><string>_quickdrop._tcp</string></array>
 </dict></plist>

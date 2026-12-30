@@ -5,8 +5,8 @@
 <key>CFBundleName</key><string>QuickDrop</string>
 <key>CFBundleDisplayName</key><string>QuickDrop</string>
 <key>CFBundlePackageType</key><string>XPC!</string>
-<key>CFBundleVersion</key><string>17</string>
-<key>CFBundleShortVersionString</key><string>0.2.4</string>
+<key>CFBundleVersion</key><string>18</string>
+<key>CFBundleShortVersionString</key><string>0.2.5</string>
 <key>NSExtension</key><dict>
   <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
   <key>NSExtensionPrincipalClass</key><string>QuickDropShare</string>

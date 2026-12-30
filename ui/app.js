@@ -18,6 +18,7 @@ window.__TAURI__.app.getVersion().then(version => {
 
 let dismissedVersion
 let availableVersion
+let debUpdate = false
 const confirmUpdate = $('#confirm-update')
 let installing = false
 const checkButton = $('#check-update')
@@ -33,17 +34,21 @@ async function checkUpdate(skipVersion, manual = false) {
   }
   try {
     updateRequest ??= invoke('check_update').finally(() => { updateRequest = null })
-    const version = await updateRequest
+    const update = await updateRequest
     if (installing || confirmUpdate.open) return
-    if (!version) {
+    if (!update) {
       if (manual) checkStatus.textContent = 'QuickDrop is up to date.'
       $('#update').hidden = helpUpdate.hidden = true
       return
     }
+    const {version, deb} = update
     if (!manual && (version === dismissedVersion || version === skipVersion)) return
     const message = `QuickDrop v${version} is available.`
     availableVersion = version
-    $('#download-update').textContent = 'Update now'
+    debUpdate = deb
+    $('#download-update').hidden = false
+    $('#dismiss-update').textContent = 'Later'
+    helpUpdate.textContent = $('#download-update').textContent = deb ? 'Download update' : 'Update now'
     $('#update-message').textContent = message
     $('#update').hidden = false
     if (manual) {
@@ -67,7 +72,11 @@ $('#dismiss-update').onclick = () => {
   $('#update').hidden = true
 }
 $('#download-update').onclick = () => {
-  $('#update-title').textContent = `Install QuickDrop ${availableVersion}?`
+  $('#update-title').textContent = `${debUpdate ? 'Download' : 'Install'} QuickDrop v${availableVersion}?`
+  if (debUpdate) {
+    $('#confirm-update p').textContent = 'QuickDrop will verify the .deb, save it in Downloads and open Ubuntu’s installer. Installation requires your approval. Save your draft before restarting QuickDrop.'
+    $('#install-update').textContent = 'Download .deb'
+  }
   confirmUpdate.showModal()
 }
 $('#install-update').onclick = async () => {
@@ -77,22 +86,23 @@ $('#install-update').onclick = async () => {
   $('#download-update').disabled = $('#dismiss-update').disabled = true
   $('#update-message').textContent = 'Downloading and verifying update…'
   try {
-    await invoke('install_update', { version: availableVersion })
+    const message = await invoke('install_update', { version: availableVersion })
+    $('#update-message').textContent = message
+    $('#download-update').hidden = true
+    $('#dismiss-update').textContent = 'Done'
+    dismissedVersion = availableVersion
   } catch (error) {
+    $('#update-message').textContent = String(error)
+    $('#download-update').textContent = 'Retry'
+  } finally {
     installing = false
     $('main').inert = false
     $('#download-update').disabled = $('#dismiss-update').disabled = false
-    $('#update-message').textContent = String(error)
-    $('#download-update').textContent = 'Retry'
-    checkUpdate(availableVersion)
+    if (!$('#download-update').hidden) checkUpdate(availableVersion)
   }
 }
-if (/Linux/i.test(navigator.platform)) {
-  checkButton.textContent = 'How to update on Linux'
-} else {
-  checkUpdate()
-  setInterval(checkUpdate, 6 * 60 * 60 * 1000)
-}
+checkUpdate()
+setInterval(checkUpdate, 6 * 60 * 60 * 1000)
 
 function confirmInternet() {
   connect.disabled = false

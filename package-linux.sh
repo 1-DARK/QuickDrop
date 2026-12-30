@@ -35,7 +35,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: QuickDrop <1-DARK@users.noreply.github.com>
 Homepage: https://github.com/1-DARK/QuickDrop
-Depends: ${libs#shlibs:Depends=}, ca-certificates
+Depends: ${libs#shlibs:Depends=}, ca-certificates, libglib2.0-bin
 Description: Share notes, files and folders between laptops and phones
 EOF
 out=dist/QuickDrop-linux-amd64.deb
@@ -45,4 +45,20 @@ dpkg-deb -x "$out" "$stage/verify"
 for exe in quickdrop cloudflared; do
   cmp "$bin/$exe" "$stage/verify/usr/lib/quickdrop/$exe"
 done
-(cd dist && sha256sum QuickDrop-linux-amd64.deb > QuickDrop-linux-amd64.deb.sha256)
+# The AppImage uses Ubuntu's GTK/WebKit libraries and the same private helper.
+# Pin the type-2 runtime rather than downloading a moving continuous build.
+runtime="$stage/runtime"
+curl -fsSL --retry 3 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 -o "$runtime"
+echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  $runtime" | sha256sum -c -
+appdir="$stage/AppDir"
+mkdir "$appdir"
+mv "$root/usr" "$appdir/usr"
+ln -s usr/lib/quickdrop/quickdrop "$appdir/AppRun"
+cp packaging/quickdrop.desktop "$appdir/quickdrop.desktop"
+cp src-tauri/icons/icon.png "$appdir/quickdrop.png"
+ln -s quickdrop.png "$appdir/.DirIcon"
+image=dist/QuickDrop-linux-amd64.AppImage
+mksquashfs "$appdir" "$stage/app.squashfs" -noappend -all-root -no-progress -comp gzip
+cat "$runtime" "$stage/app.squashfs" > "$image"
+chmod 755 "$image"
+(cd dist && printf '%s\n' "$version" > linux-version.txt && sha256sum QuickDrop-linux-amd64.deb QuickDrop-linux-amd64.AppImage > linux.sha256)
