@@ -175,6 +175,32 @@ const extensions = ['', '', 'jpeg', 'png', 'webp', 'pdf', 'txt', 'csv', 'md', 'd
   'gif', 'heic', 'heif', 'zip', 'rar', 'apk', 'exe', 'mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi',
   'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus']
 
+// <names> Keep identical to files::clean_name in src-tauri/src/files.rs. Tests run
+// src-tauri/tests/fixtures/filenames.json against both.
+const unsafeName = /[\u0000-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb]|[\u{e0000}-\u{e007f}]/gu
+const lowerAscii = text => text.replace(/[A-Z]/g, c => c.toLowerCase())
+function cleanName(raw, ext) {
+  const aliases = ext === 'jpg' || ext === 'jpeg' ? ['jpg', 'jpeg'] : [ext]
+  const known = new Set([...extensions.filter(Boolean), 'jpg', 'jpeg'])
+  let name = String(raw).split(/[\\/]/).pop().replace(unsafeName, '').replace(/[<>:"|?*]/g, '_')
+  name = name.trim().replace(/^\.+/, '').replace(/[. ]+$/, '')
+  let stem = name, suffix = ext
+  const dot = name.lastIndexOf('.')
+  if (dot >= 0) {
+    const tail = name.slice(dot + 1), low = lowerAscii(tail)
+    if (aliases.includes(low)) { stem = name.slice(0, dot); suffix = tail }
+    else if (known.has(low)) stem = name.slice(0, dot)
+  }
+  stem = Array.from(stem.replace(/[. ]+$/, '').trimStart())
+  while (new TextEncoder().encode(stem.join('')).length + 1 + suffix.length > 120) stem.pop()
+  stem = stem.join('').replace(/[. ]+$/, '')
+  if (!stem) return null
+  let candidate = `${stem}.${suffix}`
+  if (/^(con|aux|nul|prn|com[0-9]|lpt[0-9])$/i.test(candidate.split('.')[0].trimEnd())) candidate = '_' + candidate
+  return candidate
+}
+// </names>
+
 const chunkSize = 2 * 1048576
 let exited = false
 function fileLimit(kind) {
@@ -197,15 +223,26 @@ async function pace(previous) {
   if (exited) throw Error()
   return performance.now()
 }
-async function receiveParts(target, manifest, sender, phone) {
-  if (!manifest.length || manifest.length % 5 || manifest.length > 250) throw Error()
+async function receiveParts(target, manifest, sender, phone, named) {
+  if (!manifest.length || (!named && (manifest.length % 5 || manifest.length > 250)) || manifest.length > 6500) throw Error()
   const entries = []
   let total = 0
-  for (let i = 0; i < manifest.length; i += 5) {
-    const kind = manifest[i], size = new DataView(manifest.buffer, manifest.byteOffset + i + 1, 4).getUint32(0)
+  const view = new DataView(manifest.buffer, manifest.byteOffset, manifest.length)
+  for (let i = 0; i < manifest.length;) {
+    if (i + 5 > manifest.length || entries.length >= 50) throw Error()
+    const kind = manifest[i], size = view.getUint32(i + 1)
     if (!extensions[kind] || !size) throw Error()
+    let name = null
+    i += 5
+    if (named) {
+      // u8 length, then a UTF-8 name. Zero means no name; never trust it blindly.
+      const length = manifest[i++]
+      if (i + length > manifest.length) throw Error()
+      if (length) name = cleanName(new TextDecoder('utf-8', {fatal: true}).decode(manifest.subarray(i, i + length)), extensions[kind])
+      i += length
+    }
     total += size
-    entries.push({kind, size})
+    entries.push({kind, size, name})
   }
   if (total > (target.relay ? 1e8 : 1e9)) throw Error()
   const started = performance.now(), blobs = []
@@ -237,7 +274,12 @@ async function receiveParts(target, manifest, sender, phone) {
     blobs.push(new Blob(chunks, {type: kind <= 4 ? `image/${extensions[kind]}` : 'application/octet-stream'}))
   }
   if (exited) throw Error()
-  await displayFiles(manifest, blobs)
+  const plain = new Uint8Array(entries.length * 5)
+  entries.forEach(({kind, size}, index) => {
+    plain[index * 5] = kind
+    new DataView(plain.buffer).setUint32(index * 5 + 1, size)
+  })
+  await displayFiles(plain, blobs, entries.map(entry => entry.name))
   return receipt
 }
 
@@ -296,7 +338,7 @@ function addPreview(card, blob, ext) {
   }
 }
 
-async function displayFiles(data, blobs = null) {
+async function displayFiles(data, blobs = null, names = []) {
   const list = $('#files')
   let count = 0
   try {
@@ -310,7 +352,7 @@ async function displayFiles(data, blobs = null) {
       data = data.subarray(blobs ? 5 : 5 + size)
       const card = document.createElement('article'), a = document.createElement('a')
       const action = document.createElement('span')
-      a.download = `QuickDrop-${count}.${ext}`
+      a.download = names[count - 1] || `QuickDrop-${count}.${ext}`
       a.setAttribute('aria-label', `Download ${a.download}`)
       action.className = 'action'
       action.append(icon('download'), 'Download')
@@ -391,7 +433,8 @@ async function openTransfer(target, code) {
     const claim = nacl.box(credential, nonce, sender, phone.secretKey)
     credential.fill(0)
     const body = new Uint8Array([...phone.publicKey, ...nonce, ...claim])
-    const res = await request(target.base + '/claim', body, 90000)
+    // ?n=1 only says this page understands original names. Older desktops ignore it.
+    const res = await request(target.base + '/claim?n=1', body, 90000)
     if (res.status === 403) {
       form.hidden = false
       $('#title').textContent = 'Check your code'
@@ -408,8 +451,8 @@ async function openTransfer(target, code) {
     const packet = new Uint8Array(await res.arrayBuffer())
     clear = nacl.box.open(packet.subarray(24), packet.subarray(0, 24), sender, phone.secretKey)
     if (!clear || exited) throw Error()
-    if (target.v2 && clear[0] === 0x16) {
-      receipt = await receiveParts(target, clear.subarray(1), sender, phone)
+    if (target.v2 && (clear[0] === 0x16 || clear[0] === 0x19)) {
+      receipt = await receiveParts(target, clear.subarray(1), sender, phone, clear[0] === 0x19)
     } else {
       if (target.v2 && clear.length < 34) throw Error()
       await display(target.v2 ? clear[0] - 0x10 : clear[0], clear.subarray(target.v2 ? 33 : 1))
@@ -464,6 +507,12 @@ function prepareUpload(target) {
     const tooLarge = !isFolder() && files.find(file => file.size > fileLimit(kind(file)) * 1e6)
     const invalid = files.length > 50 || size + overhead > 1e9 || !!tooLarge || files.some(f => !f.size || !(isFolder() ? f.webkitRelativePath : kind(f)))
     remove.hidden = !files.length
+    if ($('#name-choice')) {
+      $('#name-choice').hidden = !files.length
+      $('#name-hint').textContent = isFolder()
+        ? 'The ZIP is named after the folder. The computer will see that name. If off, it is QuickDrop-1.zip.'
+        : 'The computer will see the names. If off, files are saved as QuickDrop-1, QuickDrop-2…'
+    }
     text.disabled = !!files.length
     picker.disabled = !!text.value.trim() || !target.token
     send.disabled = !target.token || invalid || (!files.length && !text.value.trim())
@@ -486,10 +535,11 @@ function prepareUpload(target) {
     validate()
     if (send.disabled || !target.token) return
     send.disabled = text.disabled = picker.disabled = remove.disabled = true
+    if ($('#keep-names')) $('#keep-names').disabled = true
     if (chooseFolder) chooseFolder.disabled = true
     const files = selection()
     message.textContent = 'Encrypting…'
-    let phone, clear
+    let phone, clear, notice = ''
     try {
       const desktop = Uint8Array.from(atob(target.key.replace(/-/g, '+').replace(/_/g, '/') + '='), c => c.charCodeAt(0))
       phone = nacl.box.keyPair()
@@ -508,44 +558,54 @@ function prepareUpload(target) {
         if (!proof || proof[0] !== 0x22 || !nacl.verify(proof.subarray(1), nonce)) throw Error()
         return true
       }
-      const items = files.map(file => isFolder()
-        ? {body: new Blob([file.webkitRelativePath, '\0', file]), kind: 32}
-        : {body: file, kind: kind(file)})
-      const total = items.reduce((n, item) => n + item.body.size, 0)
-      message.textContent = 'Sending over Wi-Fi…'
-      let accepted = true
-      // Keep existing desktops compatible for selections they already accept.
-      const legacyBatch = total <= 10 * 1048576 && items.length <= 10 && items.every(item => item.kind <= 11)
-      if ((total > chunkSize && !legacyBatch) || isFolder()) {
-        const started = performance.now()
-        let done = 0, last = started
-        transfer: for (const {body, kind} of items) {
-          for (let pos = 0; pos < body.size; pos += chunkSize) {
-            const header = new DataView(new ArrayBuffer(13))
-            header.setUint32(0, total)
-            header.setUint32(4, done)
-            header.setUint8(8, kind)
-            header.setUint32(9, body.size)
-            const slice = body.slice(pos, pos + chunkSize)
-            last = await pace(last)
-            accepted = await postPart(3, [header, slice])
-            if (!accepted) break transfer
-            done += slice.size
-            progress(done, total, started)
+      // Names are opt-in. A desktop that predates them rejects the first packet
+      // (422) without storing anything, so the same files are sent again unnamed.
+      async function deliver(named) {
+        const items = files.map(file => isFolder()
+          ? {body: new Blob([file.webkitRelativePath, '\0', file]), kind: named ? 32 | 0x80 : 32}
+          : {body: named ? new Blob([file.name, '\0', file]) : file, kind: named ? kind(file) | 0x80 : kind(file)})
+        const total = items.reduce((n, item) => n + item.body.size, 0)
+        message.textContent = 'Sending over Wi-Fi…'
+        // Keep existing desktops compatible for selections they already accept.
+        const legacyBatch = !named && total <= 10 * 1048576 && items.length <= 10 && items.every(item => item.kind <= 11)
+        if (named || (total > chunkSize && !legacyBatch) || isFolder()) {
+          const started = performance.now()
+          let done = 0, last = started
+          for (const {body, kind: type} of items) {
+            for (let pos = 0; pos < body.size; pos += chunkSize) {
+              const header = new DataView(new ArrayBuffer(13))
+              header.setUint32(0, total)
+              header.setUint32(4, done)
+              header.setUint8(8, type)
+              header.setUint32(9, body.size)
+              const slice = body.slice(pos, pos + chunkSize)
+              last = await pace(last)
+              if (!await postPart(3, [header, slice])) return {accepted: false, first: done === 0}
+              done += slice.size
+              progress(done, total, started)
+            }
           }
+          return {accepted: true}
         }
-      } else {
         const parts = []
-        for (const {body, kind} of items) {
+        for (const {body, kind: type} of items) {
           const header = new DataView(new ArrayBuffer(5))
-          header.setUint8(0, kind)
+          header.setUint8(0, type)
           header.setUint32(1, body.size)
           parts.push(header, body)
         }
-        accepted = await postPart(files.length ? 2 : 1, files.length ? parts : [text.value])
+        return {accepted: await postPart(files.length ? 2 : 1, files.length ? parts : [text.value])}
       }
+      const keepNames = !!files.length && !!$('#keep-names')?.checked
+      let result = await deliver(keepNames)
+      if (keepNames && !result.accepted && result.first) {
+        result = await deliver(false)
+        if (result.accepted) notice = ' The computer couldn’t keep the original names, so it saved generic ones. Update QuickDrop on it to keep names.'
+      }
+      const accepted = result.accepted
       if (!accepted) {
         remove.disabled = false
+        if ($('#keep-names')) $('#keep-names').disabled = false
         clearSelection()
         validate()
         message.textContent = 'Nothing sent. Check file formats, folder names and ZIP size, and make sure the desktop app is up to date.'
@@ -556,7 +616,7 @@ function prepareUpload(target) {
       $('#phone-summary').textContent = ''
       $('#upload').hidden = true
       $('#title').textContent = 'Received by computer'
-      message.textContent = 'Review it on the computer within 15 minutes. Nothing was saved automatically.'
+      message.textContent = 'Review it on the computer within 15 minutes. Nothing was saved automatically.' + notice
     } catch {
       target.token = ''
       text.disabled = false
