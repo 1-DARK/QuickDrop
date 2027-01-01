@@ -124,8 +124,9 @@ pub(super) async fn receive_phone(state: tauri::State<'_, Current>) -> Result<Ti
     start_session(&state, None, interface(false)?, false).await
 }
 
-// File types and lengths were validated by files::prepare. Never use a
-// phone-provided filename, extension, path or MIME type for saving.
+// File types and lengths were validated by files::prepare or stream::Stage. The
+// extension always comes from the validated type. A phone-provided name is used
+// only when the phone opted in, and only after files::clean_name.
 fn entries(payload: &Payload) -> Result<Vec<(&'static str, &[u8])>, &'static str> {
     let data = payload.bytes.as_slice();
     let ext = match payload.mime {
@@ -158,7 +159,7 @@ fn entries(payload: &Payload) -> Result<Vec<(&'static str, &[u8])>, &'static str
 pub(super) struct Review {
     note: Option<String>,
     #[zeroize(skip)]
-    files: Vec<(&'static str, usize)>,
+    files: Vec<(String, usize)>,
 }
 fn pending(transfer: &mut Transfer) -> Result<&Payload, &'static str> {
     transfer.expire();
@@ -180,7 +181,11 @@ pub(super) fn review_phone(state: tauri::State<Current>) -> Result<Review, &'sta
     if let Some(batch) = &transfer.large {
         return Ok(Review {
             note: None,
-            files: batch.files.iter().map(|f| (f.ext(), f.len)).collect(),
+            files: batch
+                .names()
+                .into_iter()
+                .zip(batch.files.iter().map(|f| f.len))
+                .collect(),
         });
     }
     let payload = transfer.payload.as_ref().unwrap();
@@ -190,25 +195,30 @@ pub(super) fn review_phone(state: tauri::State<Current>) -> Result<Review, &'sta
             files: vec![],
         });
     }
+    let items = entries(payload)?;
     Ok(Review {
         note: None,
-        files: entries(payload)?
+        files: generic_names(&items)
             .into_iter()
-            .map(|(ext, data)| (ext, data.len()))
+            .zip(items.iter().map(|(_, data)| data.len()))
             .collect(),
     })
 }
 
+fn generic_names(files: &[(&'static str, &[u8])]) -> Vec<String> {
+    files::unique_names(files.iter().map(|(ext, _)| (None, *ext)))
+}
+
 fn save_to(root: &Path, payload: &Payload) -> Result<PathBuf, &'static str> {
     let files = entries(payload)?;
-    save_files(root, files.iter().map(|(ext, _)| *ext), |i, file| {
+    save_files(root, generic_names(&files), |i, file| {
         file.write_all(files[i].1)
     })
 }
 
 fn save_files(
     root: &Path,
-    extensions: impl Iterator<Item = &'static str>,
+    names: Vec<String>,
     mut copy: impl FnMut(usize, &mut fs::File) -> std::io::Result<()>,
 ) -> Result<PathBuf, &'static str> {
     let folder = root.join(format!("QuickDrop-{:016x}", rand::random::<u64>()));
@@ -222,8 +232,8 @@ fn save_files(
         .create(&folder)
         .map_err(|_| "Cannot create a folder in Downloads.")?;
     let mut created = Vec::new();
-    for (i, ext) in extensions.enumerate() {
-        let path = folder.join(format!("QuickDrop-{}.{}", i + 1, ext));
+    for (i, name) in names.iter().enumerate() {
+        let path = folder.join(name);
         let result = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -261,8 +271,7 @@ pub(super) async fn save_phone(state: tauri::State<'_, Current>) -> Result<Strin
 fn save_pending(dir: &Path, transfer: &mut Transfer) -> Result<PathBuf, &'static str> {
     pending(transfer)?;
     if let Some(batch) = transfer.large.as_mut() {
-        let extensions: Vec<_> = batch.files.iter().map(stream::Spool::ext).collect();
-        save_files(dir, extensions.into_iter(), |i, file| {
+        save_files(dir, batch.names(), |i, file| {
             let source = &mut batch.files[i];
             source.rewind()?;
             while let Some(block) = source.read_block()? {

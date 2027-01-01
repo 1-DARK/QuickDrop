@@ -54,7 +54,7 @@ const path = require('node:path')
     assert.equal(page.url(), viewer)
     assert.equal(await page.inputValue('textarea'), 'LAN test 🍃')
     await page.waitForFunction(() => !document.querySelector('form').dataset.busy)
-    assert.deepEqual(actions, ['/claim','/receipt'])
+    assert.deepEqual(actions, ['/claim?n=1','/receipt'])
     console.log('LAN QR decrypted and acknowledged; no local HTML or referrer')
   } finally { await browser.close() }
 })().catch(e => { console.error(e.message.split('Call log:')[0]); process.exitCode = 1 })

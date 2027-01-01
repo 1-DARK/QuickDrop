@@ -33,7 +33,8 @@ let phase = 'opening the hosted receiver'
     await page.waitForSelector('#files a:visible')
     await page.waitForFunction(() => !document.querySelector('form').dataset.busy)
     phase = 'checking the receipt and file contents'
-    assert.deepEqual(posts, ['claim', 'claim', 'part', 'part', 'receipt'])
+    // A current receiver adds ?n=1 to say it understands original names.
+    assert.deepEqual(posts.map(post => post.replace(/\?n=1$/, '')), ['claim', 'claim', 'part', 'part', 'receipt'])
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('#files a')])
     assert.equal(download.suggestedFilename(), 'QuickDrop-1.txt')
     assert(fs.readFileSync(await download.path()).equals(Buffer.alloc(Number(size), 'k')))

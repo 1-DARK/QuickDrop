@@ -117,7 +117,7 @@ Choose **Offline QR**, enter text or a URL and click **Save & share**. The QR co
 
 1. On the desktop click **Receive from phone**. Keep the QR private: anyone with it can send once within 15 minutes. It does not grant access to browse the computer.
 2. Scan on the same Wi-Fi, type a note or choose files, then tap **Send to computer**.
-3. Review the transfer on the desktop within **15 minutes of receipt**. Choose **Use as draft** or **Append to draft** for text. If it won’t fit, use **Select text** and copy what you need. For files, **Save to Downloads** creates a new `QuickDrop-…` folder with numbered filenames. **Discard** leaves the draft untouched.
+3. Review the transfer on the desktop within **15 minutes of receipt**. Choose **Use as draft** or **Append to draft** for text. If it won’t fit, use **Select text** and copy what you need. For files, **Save to Downloads** creates a new `QuickDrop-…` folder with numbered filenames, or the phone’s cleaned original names if the sender chose to [keep them](#file-types-and-privacy). **Discard** leaves the draft untouched.
 
 **Received by computer** confirms receipt, not a save to Downloads. If the phone cannot confirm delivery, check the desktop before sending again.
 
@@ -147,7 +147,9 @@ Choose up to **50 non-empty files**. The combined limit is **1 GB over Wi-Fi** o
 | Archives and applications | ZIP, RAR, APK, EXE | 500 MB |
 | Folder | One uncompressed ZIP, including archive overhead | 1 GB |
 
-**Names and metadata:** Standalone files receive generic names. The desktop removes supported metadata from individual JPEG, PNG and WebP images without recompressing pixels, retaining display orientation. If sanitization fails, sharing stops. Other formats retain embedded metadata. Visible details in an image are not redacted.
+**Names and metadata:** By default, standalone files receive generic names such as `QuickDrop-1.pdf`, so a filename like `Passport-John-Smith.pdf` never leaves the sender. Choose **Keep original file names** to share names on purpose. It is off for every share. The desktop removes supported metadata from individual JPEG, PNG and WebP images without recompressing pixels, retaining display orientation. If sanitization fails, sharing stops. Other formats retain embedded metadata. Visible details in an image are not redacted.
+
+**Keep original file names:** Available when sharing files or a folder with **Myself** or **Someone**, and on the phone page for **Receive from phone**. The recipient sees the names, so turn it on only for devices you trust. A folder ZIP takes the folder’s name. Names are always cleaned: directories, control and invisible characters, Windows-reserved names and characters are removed, names are shortened to 120 bytes, duplicates become `Name (2).pdf` (case-insensitively) and the extension always matches the verified file type, so `invoice.pdf.exe` cannot become an executable. Files from a phone are still saved in a new `QuickDrop-…` folder in Downloads and never overwrite anything. The phone page and desktop must both be current. If either is older, files fall back to `QuickDrop-N` names. The phone page says so when it detects an older desktop. Nearby always keeps names.
 
 **Folders:** Choose **Folder** or drop one folder on the desktop. Supported mobile browsers offer **Choose folder as ZIP**. A folder ZIP includes relative names and original file contents, even formats not supported individually. It omits empty directories. Check for sensitive files before sending. A manually created ZIP uses the archive limit above.
 
@@ -183,6 +185,7 @@ Choose **Light**, **Dark** or **System** in the desktop header. On the phone, ta
 - **Nearby discovery:** mDNS/Bonjour advertises a temporary label, address, TCP port and public certificate while discoverable. Before approval, the selected receiver gets the sender label, item count and total bytes, not filenames or content. A background notification may depend on OS permissions.
 - **Browser transfers:** The desktop creates a fresh key pair for each transfer and the browser creates one for each claim. Rust `dryoc` and [TweetNaCl.js](docs/receive/tweetnacl-LICENSE.txt) use NaCl `box` (X25519, XSalsa20, Poly1305). The OTP authorizes access; it is not the encryption key. Failed authentication does not fall back to plaintext.
 - **Hosted services:** GitHub Pages supplies the default browser viewer. The URL fragment after `#` is not sent in the page request. [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) relay encrypted **Someone** traffic. Network operators can observe metadata such as timing and volume and can interrupt delivery. Trust the receiver page, both devices and the channel used to send the link.
+- **File names:** Names stay on the sender unless **Keep original file names** is on for that share. Then the name is inside the encrypted transfer, visible to the recipient and to nobody on the network. Receivers clean every name again before saving or offering a download, and the extension always follows the verified file type.
 - **Local copies:** Closing a transfer cannot recall downloads, screenshots, clipboard history or shared copies. Memory cleanup is best effort, not guaranteed erasure. QuickDrop does not scan for malware, extract received archives or launch received programs. Only open files from trusted sources.
 
 > [!WARNING]
@@ -266,6 +269,8 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
 On macOS, `./test-mac.sh` uses Swift, Tauri and a phone-sized WebKit view to check QR decoding, clipboard and shortcut behavior, Nearby visibility, file drops and transfers in both directions. The smoke build uses loopback.
+
+`node src-tauri/smoke/names.cjs` checks that the browser receiver and the desktop clean filenames identically, using `src-tauri/tests/fixtures/filenames.json`.
 
 For the Nearby suite including loopback multicast discovery:
 

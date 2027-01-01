@@ -72,6 +72,107 @@ pub(super) fn safe_component(part: &str) -> bool {
         )
 }
 
+// Optional original filenames. A stream packet whose type byte has NAMED set
+// begins its file with `name\0` (the same layout folder entries use). Names are
+// untrusted: always run them through clean_name, which mirrors receiver.js.
+pub const NAMED: u8 = 0x80;
+pub const NAME_SLACK: usize = MAX_RAW_NAME + 1;
+pub const MAX_RAW_NAME: usize = 1024;
+const MAX_NAME: usize = 120;
+
+fn hidden_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{61c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
+}
+
+/// Reduce a sender-supplied name to one portable file name whose extension
+/// matches the validated content. Never trusts directories or the claimed type.
+pub fn clean_name(raw: &str, ext: &str) -> Option<String> {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name: String = base
+        .chars()
+        .filter(|c| !c.is_control() && !hidden_format(*c))
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let name = name
+        .trim()
+        .trim_start_matches('.')
+        .trim_end_matches(['.', ' ']);
+    let own = [ext];
+    let aliases: &[&str] = if ext == "jpg" { &["jpg", "jpeg"] } else { &own };
+    let (stem, suffix) = match name.rsplit_once('.') {
+        Some((stem, tail)) if aliases.contains(&tail.to_ascii_lowercase().as_str()) => (stem, tail),
+        Some((stem, tail))
+            if tail.eq_ignore_ascii_case("jpeg")
+                || EXTENSIONS.contains(&tail.to_ascii_lowercase().as_str()) =>
+        {
+            (stem, ext)
+        }
+        _ => (name, ext),
+    };
+    let mut stem = stem.trim_end_matches(['.', ' ']).trim_start().to_owned();
+    while stem.len() + 1 + suffix.len() > MAX_NAME {
+        stem.pop();
+    }
+    let stem = stem.trim_end_matches(['.', ' ']);
+    if stem.is_empty() {
+        return None;
+    }
+    let mut candidate = format!("{stem}.{suffix}");
+    if !safe_component(&candidate) {
+        candidate.insert(0, '_');
+    }
+    safe_component(&candidate).then_some(candidate)
+}
+
+/// Final names for a batch: cleaned sender names, otherwise QuickDrop-N.ext.
+/// Comparison is case-insensitive so nothing collides on macOS or Windows.
+pub fn unique_names(
+    entries: impl IntoIterator<Item = (Option<String>, &'static str)>,
+) -> Vec<String> {
+    let mut used = std::collections::HashSet::new();
+    entries
+        .into_iter()
+        .enumerate()
+        .map(|(i, (name, ext))| {
+            let name = name.unwrap_or_else(|| format!("QuickDrop-{}.{ext}", i + 1));
+            let (stem, dot) = name
+                .rsplit_once('.')
+                .map_or((name.as_str(), String::new()), |(s, e)| {
+                    (s, format!(".{e}"))
+                });
+            let mut candidate = name.clone();
+            let mut n = 2;
+            while !used.insert(candidate.to_lowercase()) {
+                let tag = format!(" ({n})");
+                let mut stem = stem.to_owned();
+                while stem.len() + tag.len() + dot.len() > MAX_NAME {
+                    stem.pop();
+                }
+                candidate = format!("{stem}{tag}{dot}");
+                n += 1;
+            }
+            candidate
+        })
+        .collect()
+}
+
 pub fn prepare(mut input: &[u8]) -> Result<Payload, String> {
     const BAD: &str = "Invalid single-packet selection. Choose up to 50 non-empty files.";
     if input.is_empty() || input.len() > MAX + 5 * LIMIT {
@@ -132,6 +233,48 @@ mod tests {
     use super::*;
     fn item(kind: u8, bytes: &[u8]) -> Vec<u8> {
         [&[kind][..], &(bytes.len() as u32).to_be_bytes(), bytes].concat()
+    }
+    // receiver.js runs the same vectors in src-tauri/smoke/names.cjs.
+    #[test]
+    fn cleans_names_to_one_safe_portable_file_name() {
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../tests/fixtures/filenames.json")).unwrap();
+        assert!(cases.len() > 20);
+        for case in cases {
+            let expected = case["expected"].as_str().map(str::to_owned);
+            let raw = case["raw"].as_str().unwrap();
+            let ext = case["ext"].as_str().unwrap();
+            let got = clean_name(raw, ext);
+            assert_eq!(got, expected, "{raw:?}");
+            if let Some(name) = got {
+                assert!(safe_component(&name) && name.len() <= MAX_NAME, "{name:?}");
+                assert_eq!(clean_name(&name, ext), Some(name), "must be idempotent");
+            }
+        }
+    }
+    #[test]
+    fn duplicate_and_missing_names_never_collide() {
+        let names = unique_names([
+            (Some("Report.pdf".to_owned()), "pdf"),
+            (Some("report.PDF".to_owned()), "pdf"),
+            (None, "pdf"),
+            (Some("QuickDrop-3.pdf".to_owned()), "pdf"),
+            (Some("Report.pdf".to_owned()), "pdf"),
+        ]);
+        assert_eq!(
+            names,
+            [
+                "Report.pdf",
+                "report (2).PDF",
+                "QuickDrop-3.pdf",
+                "QuickDrop-3 (2).pdf",
+                "Report (3).pdf"
+            ]
+        );
+        let long = format!("{}.txt", "a".repeat(MAX_NAME - 4));
+        let names = unique_names([(Some(long.clone()), "txt"), (Some(long), "txt")]);
+        assert!(names.iter().all(|n| n.len() <= MAX_NAME));
+        assert_ne!(names[0], names[1]);
     }
     #[test]
     fn sanitizes_each_photo_and_preserves_documents() {

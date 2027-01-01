@@ -44,6 +44,8 @@ jobs:
           echo '3ec535c004aeeb225785d8e93fb33bf99f52e399bd7dfc01969b5629baea5131  docs/receive/nacl-fast.min.js' | shasum -a 256 -c -
           node --check src-tauri/smoke/desktop.js
           node --check src-tauri/smoke/lan.cjs
+          node --check src-tauri/smoke/names.cjs
+          node src-tauri/smoke/names.cjs
           node --check packaging/sign-updates.mjs
           for script in package-*.sh test-mac.sh packaging/*.sh; do sh -n "$script"; done
       - name: Check formatting and lint Rust
