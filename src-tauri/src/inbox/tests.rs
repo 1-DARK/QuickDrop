@@ -226,3 +226,113 @@ fn lan_upload_browser() {
         assert_eq!(items[1], ("txt", b"QuickDrop private sample".as_slice()));
     });
 }
+
+fn frame(total: usize, offset: usize, kind: u8, size: usize, data: &[u8]) -> Vec<u8> {
+    [
+        &(total as u32).to_be_bytes()[..],
+        &(offset as u32).to_be_bytes(),
+        &[kind],
+        &(size as u32).to_be_bytes(),
+        data,
+    ]
+    .concat()
+}
+
+#[test]
+fn phone_names_are_opt_in_cleaned_unique_and_saved_without_overwriting() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let root = tempfile::tempdir().unwrap();
+        let current = Current::default();
+        let (state, ticket, token) = listener(&current).await;
+        let phone = channel::Sender::new();
+        let pdf = b"%PDF-1.7\n%%EOF";
+        let files = [
+            ("Trip itinerary.pdf", 5u8),
+            ("..\\trip ITINERARY.pdf", 5),
+            ("notes.exe", 6),
+        ];
+        let contents = [pdf.as_slice(), pdf.as_slice(), b"plain text"];
+        let records: Vec<Vec<u8>> = files
+            .iter()
+            .zip(contents)
+            .map(|((name, _), data)| [name.as_bytes(), b"\0", data].concat())
+            .collect();
+        let total: usize = records.iter().map(Vec::len).sum();
+        let mut offset = 0;
+        for (i, ((_, kind), record)) in files.iter().zip(&records).enumerate() {
+            let body = frame(total, offset, kind | files::NAMED, record.len(), record);
+            let packet =
+                channel::test_request_from(&phone, &ticket.public_key, &message(&token, 3, &body))
+                    .1;
+            accept(&state, &packet).unwrap();
+            offset += record.len();
+            assert_eq!(
+                state.lock().unwrap().status,
+                if i == 2 { "received" } else { "listening" }
+            );
+        }
+        let mut t = state.lock().unwrap();
+        assert_eq!(
+            t.large.as_ref().unwrap().names(),
+            ["Trip itinerary.pdf", "trip ITINERARY (2).pdf", "notes.txt"]
+        );
+        let folder = save_pending(root.path(), &mut t).unwrap();
+        assert_eq!(fs::read(folder.join("Trip itinerary.pdf")).unwrap(), pdf);
+        assert_eq!(
+            fs::read(folder.join("trip ITINERARY (2).pdf")).unwrap(),
+            pdf
+        );
+        assert_eq!(fs::read(folder.join("notes.txt")).unwrap(), b"plain text");
+        assert_eq!(folder.read_dir().unwrap().count(), 3);
+        assert!(folder
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("QuickDrop-"));
+    });
+}
+
+#[test]
+fn a_phone_that_does_not_opt_in_keeps_generic_names() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let root = tempfile::tempdir().unwrap();
+        let current = Current::default();
+        let (state, ticket, token) = listener(&current).await;
+        // Without the flag the desktop never looks for a name, so even text that
+        // looks like one is rejected as binary, not interpreted.
+        let unflagged = frame(24, 0, 6, 24, b"Private name.txt\0secret");
+        let rejected = channel::test_request(&ticket.public_key, &message(&token, 3, &unflagged)).1;
+        assert_eq!(
+            accept(&state, &rejected),
+            Err(StatusCode::UNPROCESSABLE_ENTITY)
+        );
+        let plain = frame(8, 0, 6, 8, b"opt out ");
+        let packet = channel::test_request(&ticket.public_key, &message(&token, 3, &plain)).1;
+        accept(&state, &packet).unwrap();
+        let mut t = state.lock().unwrap();
+        let names = t.large.as_ref().unwrap().names();
+        assert_eq!(names, ["QuickDrop-1.txt"]);
+        let folder = save_pending(root.path(), &mut t).unwrap();
+        assert_eq!(
+            fs::read(folder.join("QuickDrop-1.txt")).unwrap(),
+            b"opt out "
+        );
+    });
+}
+
+#[test]
+fn named_phone_folder_archive_is_named_after_its_folder() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let root = tempfile::tempdir().unwrap();
+        let current = Current::default();
+        let (state, ticket, token) = listener(&current).await;
+        let record = b"Travel photos/beach.txt\0hello";
+        let batch = frame(record.len(), 0, 32 | files::NAMED, record.len(), record);
+        let packet = channel::test_request(&ticket.public_key, &message(&token, 3, &batch)).1;
+        accept(&state, &packet).unwrap();
+        let mut t = state.lock().unwrap();
+        let folder = save_pending(root.path(), &mut t).unwrap();
+        assert!(folder.join("Travel photos.zip").is_file());
+    });
+}

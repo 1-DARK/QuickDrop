@@ -84,6 +84,9 @@ pre{background:var(--well);border-radius:12px;padding:12px;font:14px/1.5 ui-mono
 #choose-folder,#remove-files{background:transparent;color:var(--accent);font-size:14px;min-height:44px}
 #phone-summary{white-space:pre-line;max-height:22vh;overflow:auto;margin:6px 0 12px}
 #phone-summary:empty{display:none}
+.choice{display:flex;gap:12px;align-items:flex-start;text-align:left;margin:4px 0 14px;min-height:44px;cursor:pointer}
+.choice input{width:22px;height:22px;flex:none;margin:1px 0 0;accent-color:var(--accent)}
+.choice span{font-size:15px;font-weight:570;letter-spacing:-.2px}.choice small{display:block;font-weight:400;margin-top:3px}
 details{margin-top:13px}summary{cursor:pointer;font-weight:600;min-height:44px;justify-content:space-between;list-style:none}
 summary::-webkit-details-marker{display:none}summary svg{width:16px}details[open] summary svg{transform:rotate(180deg)}
 details p{margin:0 0 10px}
@@ -161,6 +164,7 @@ article summary::after{content:'+';font-size:19px}article details[open] summary:
 </div>
 <small id="phone-summary" aria-live="polite"></small>
 <button id="remove-files" hidden>Clear selection</button>
+<label class="choice" id="name-choice" hidden><input id="keep-names" type="checkbox"><span>Keep original file names<small id="name-hint"></small></span></label>
 <button id="send" disabled><svg aria-hidden="true"><use href="#plane"/></svg>Send to computer</button>
 <p>Only send to a computer you trust. Folder ZIPs include original names and metadata.</p>
 <details><summary>File limits &amp; privacy <svg aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>

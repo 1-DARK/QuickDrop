@@ -118,7 +118,7 @@
 <p id="mac-help" hidden>Press <b>⌘⇧D</b> to bring QuickDrop forward while it’s running. Closing the window stops sharing and hides the app. Quit with ⌘Q.</p>
 <p><b>Offline QR</b> puts up to 512 UTF-8 bytes directly into a QR code. Use a scanner that displays text. Copies of the QR remain readable.</p>
 <p><b>Someone</b> creates an end-to-end encrypted internet transfer. Send the full link and the OTP separately.</p>
-<p><b>Files</b> supports photos, videos, audio, documents, ZIP, RAR, APK and EXE. <b>Folder</b> sends a ZIP including names and metadata. Up to 50 files, including ZIP overhead: 1 GB on Wi-Fi, 100 MB over the internet. Per file: video 1 GB, archives and apps 500 MB, audio and documents 100 MB, images 50 MB, text files 25 MB.</p>
+<p><b>Files</b> supports photos, videos, audio, documents, ZIP, RAR, APK and EXE. <b>Folder</b> sends a ZIP including names and metadata. Up to 50 files, including ZIP overhead: 1 GB on Wi-Fi, 100 MB over the internet. Files get generic names like QuickDrop-1.pdf unless you choose <b>Keep original file names</b>; then the recipient sees the names. Per file: video 1 GB, archives and apps 500 MB, audio and documents 100 MB, images 50 MB, text files 25 MB.</p>
 <p><b>Nearby</b> shares directly between laptops on the same Wi-Fi. Enable Discoverable on the receiving laptop. Compare both codes before accepting. Close Nearby to stop discovery.</p>
 <p><b>Receive from phone</b> opens a one-time Wi-Fi code. Scan it on the phone, send a note or files, then review them here. Nothing is automatically saved or added to your draft.</p>
 <p><b>Myself · Wi-Fi</b></p>
@@ -133,6 +133,7 @@
 <p id="filename"></p>
 <div id="selection"></div>
 <p id="privacy"></p>
+<label class="keep"><input type="checkbox" id="keep-names"><span>Keep original file names<small id="keep-hint"></small></span></label>
 <progress id="prepare-progress" aria-label="Preparing files" hidden></progress>
 <p id="photo-route">Use trusted Wi-Fi.</p>
 <button class="primary" id="send-photo">Share over Wi-Fi</button>

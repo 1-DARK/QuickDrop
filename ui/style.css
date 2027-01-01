@@ -150,6 +150,10 @@ progress { width:100%; accent-color:var(--accent) }
 body.dropping .paper { outline:3px dashed var(--accent); outline-offset:-5px; background:var(--faint) }
 #filename { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
 #preview .close { margin-top:6px }
+.keep { display:flex; gap:10px; align-items:flex-start; text-align:left; margin:12px 0 4px; cursor:pointer }
+.keep input { flex:none; width:18px; height:18px; margin:2px 0 0; accent-color:var(--accent) }
+.keep span { font-size:14px; font-weight:600 }
+.keep small { display:block; font-size:12px; font-weight:400; color:var(--secondary); line-height:1.45; margin-top:3px }
 #someone[aria-pressed=true] { font-weight: 600 }
 .transfer button, #save { white-space:nowrap }
 @media(max-width:690px) { .transfer svg, #save svg { display:none } .transfer button { padding:7px 6px } #save { padding:12px } }

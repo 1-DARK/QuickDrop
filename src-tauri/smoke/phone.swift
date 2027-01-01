@@ -6,8 +6,13 @@ let app = NSApplication.shared
 let web = WKWebView(frame: NSRect(x:0,y:0,width:375,height:667))
 let input = FileHandle.standardInput.readDataToEndOfFile()
 let request = String(data:input,encoding:.utf8)!
-let large = request.hasPrefix("large:")
-let raw = large ? String(request.dropFirst(6)) : request
+// large: streamed upload. keep: the same upload with original names.
+// named: download where the desktop kept original names.
+let mode = ["large:", "named:", "keep:"].first(where: { request.hasPrefix($0) }) ?? ""
+let large = mode == "large:" || mode == "keep:"
+let keep = mode == "keep:"
+let named = mode == "named:"
+let raw = String(request.dropFirst(mode.count))
 var link = raw
 var code = ""
 if raw.hasPrefix("http://127.0.0.1:") {
@@ -38,9 +43,10 @@ let script = """
      window.sent=true
      if (\(large)) {
        const files = new DataTransfer(), picker = document.querySelector('#phone-files')
-       files.items.add(new File(['....ftypisom', new Uint8Array(3 * 1048576)], 'clip.mp4'))
+       files.items.add(new File(['....ftypisom', new Uint8Array(3 * 1048576)], \(keep) ? 'Holiday clip.mp4' : 'clip.mp4'))
        picker.files = files.files
        picker.dispatchEvent(new Event('change'))
+       if (\(keep)) document.querySelector('#keep-names').click()
      } else {
        const input=document.querySelector('#phone-note')
        input.value='From phone 🍃 <text>'
@@ -71,6 +77,11 @@ let script = """
  if (!document.querySelector('#files').hidden) {
    const files = [...document.querySelectorAll('#files a')]
    if (!files.every(shareOptions) || document.documentElement.scrollWidth > innerWidth) return false
+   if (\(named)) {
+     const expected = ['Trip itinerary.pdf', 'trip ITINERARY (2).pdf', 'Sunset.png']
+     return files.length === 3 && files.every((a,i) => a.download === expected[i] && a.href.startsWith('blob:')) &&
+       files[0].closest('article').textContent.includes('Trip itinerary.pdf')
+   }
    if (files.length === 1) return files[0].download === 'QuickDrop-1.zip' && files[0].href.startsWith('blob:')
    const expected = ['png','png','pdf','txt','gif','heic','mp4','mp3','apk','rar']
    return files.length === expected.length && files.every((a,i) => a.download === `QuickDrop-${i+1}.${expected[i]}`) &&

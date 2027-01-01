@@ -100,7 +100,16 @@ pub(crate) fn test_claim(sender: &str, key: &str) -> (Zeroizing<Key>, Vec<u8>) {
 
 #[cfg(test)]
 pub(crate) fn test_request(sender: &str, message: &[u8]) -> (Zeroizing<Key>, Vec<u8>) {
-    let phone = Sender::new();
+    test_request_from(&Sender::new(), sender, message)
+}
+
+// One browser uploads several packets with the same key pair.
+#[cfg(test)]
+pub(crate) fn test_request_from(
+    phone: &Sender,
+    sender: &str,
+    message: &[u8],
+) -> (Zeroizing<Key>, Vec<u8>) {
     let public: PublicKey = URL_SAFE_NO_PAD.decode(sender).unwrap().try_into().unwrap();
     let channel = Zeroizing::new(crypto_box_beforenm(&public, &phone.secret).unwrap());
     let mut packet = phone.public.to_vec();

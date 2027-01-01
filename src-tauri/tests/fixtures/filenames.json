@@ -1,0 +1,132 @@
+[
+ {
+  "raw": "Trip itinerary.pdf",
+  "ext": "pdf",
+  "expected": "Trip itinerary.pdf"
+ },
+ {
+  "raw": "IMG_1234.JPG",
+  "ext": "jpg",
+  "expected": "IMG_1234.JPG"
+ },
+ {
+  "raw": "photo.jpeg",
+  "ext": "jpg",
+  "expected": "photo.jpeg"
+ },
+ {
+  "raw": "photo.png",
+  "ext": "jpg",
+  "expected": "photo.jpg"
+ },
+ {
+  "raw": "holiday",
+  "ext": "pdf",
+  "expected": "holiday.pdf"
+ },
+ {
+  "raw": "invoice.pdf.exe",
+  "ext": "pdf",
+  "expected": "invoice.pdf.pdf"
+ },
+ {
+  "raw": "../../etc/passwd",
+  "ext": "txt",
+  "expected": "passwd.txt"
+ },
+ {
+  "raw": "C:\\Users\\me\\report.docx",
+  "ext": "docx",
+  "expected": "report.docx"
+ },
+ {
+  "raw": "a:b*c?.txt",
+  "ext": "txt",
+  "expected": "a_b_c_.txt"
+ },
+ {
+  "raw": "CON.txt",
+  "ext": "txt",
+  "expected": "_CON.txt"
+ },
+ {
+  "raw": "nul",
+  "ext": "txt",
+  "expected": "_nul.txt"
+ },
+ {
+  "raw": "...",
+  "ext": "txt",
+  "expected": null
+ },
+ {
+  "raw": "",
+  "ext": "pdf",
+  "expected": null
+ },
+ {
+  "raw": ".hidden.pdf",
+  "ext": "pdf",
+  "expected": "hidden.pdf"
+ },
+ {
+  "raw": "report‮gpj.exe",
+  "ext": "pdf",
+  "expected": "reportgpj.pdf"
+ },
+ {
+  "raw": "zero​width.pdf",
+  "ext": "pdf",
+  "expected": "zerowidth.pdf"
+ },
+ {
+  "raw": "  spaced name .pdf ",
+  "ext": "pdf",
+  "expected": "spaced name.pdf"
+ },
+ {
+  "raw": "Résumé 日本語 🍃.pdf",
+  "ext": "pdf",
+  "expected": "Résumé 日本語 🍃.pdf"
+ },
+ {
+  "raw": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pdf",
+  "ext": "pdf",
+  "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.pdf"
+ },
+ {
+  "raw": "notes.markdown",
+  "ext": "md",
+  "expected": "notes.markdown.md"
+ },
+ {
+  "raw": "a\u0000b\tc.txt",
+  "ext": "txt",
+  "expected": "abc.txt"
+ },
+ {
+  "raw": "archive.tar.gz",
+  "ext": "zip",
+  "expected": "archive.tar.gz.zip"
+ },
+ {
+  "raw": "x.ZIP",
+  "ext": "zip",
+  "expected": "x.ZIP"
+ },
+ {
+  "raw": "Budget.2026.XLSX",
+  "ext": "xlsx",
+  "expected": "Budget.2026.XLSX"
+ },
+ {
+  "raw": "movie.mkv",
+  "ext": "mp4",
+  "expected": "movie.mp4"
+ },
+ {
+  "raw": "line break.txt",
+  "ext": "txt",
+  "expected": "linebreak.txt"
+ }
+]

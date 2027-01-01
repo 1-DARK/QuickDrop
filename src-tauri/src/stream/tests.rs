@@ -130,11 +130,11 @@ fn run_download(total: usize) {
         .unwrap();
         let shared = state.0.lock().unwrap().as_ref().unwrap().clone();
         let (key, claim) = channel::test_claim(&ticket.public_key, &ticket.code);
-        let manifest = encrypted_claim(&shared, &claim).unwrap();
+        let manifest = encrypted_claim(&shared, &claim, false).unwrap();
         let opened = channel::test_open(&key, &manifest).unwrap();
         assert_eq!(&opened[..2], &[0x16, 19]);
         assert_eq!(&opened[2..], &(total as u32).to_be_bytes());
-        assert!(encrypted_claim(&shared, &claim).is_err());
+        assert!(encrypted_claim(&shared, &claim, false).is_err());
         let mut done = 0;
         while done < total {
             let mut query = vec![0x17];
@@ -173,4 +173,170 @@ fn multiple_blocks_only_release_receipt_at_end() {
 #[ignore = "Stages 1 GB of encrypted temporary data for a full-size local round trip"]
 fn gigabyte_round_trip() {
     run_download(WIFI)
+}
+
+fn push_named(
+    stage: &mut Stage,
+    total: usize,
+    offset: usize,
+    kind: u8,
+    name: &str,
+    data: &[u8],
+) -> Result<bool, &'static str> {
+    let body = [name.as_bytes(), b"\0", data].concat();
+    stage.push(&frame(
+        total,
+        offset,
+        kind | files::NAMED,
+        body.len(),
+        &body,
+    ))
+}
+
+#[test]
+fn names_are_opt_in_cleaned_unique_and_only_in_the_requested_manifest() {
+    let pdf = b"%PDF-1.7\n%%EOF";
+    let png = include_bytes!("../../tests/fixtures/alpha.png");
+    let names = [
+        "Trip itinerary.pdf",
+        "..\\..\\trip itinerary.PDF",
+        "plain.pdf",
+    ];
+    let total = names.iter().map(|n| n.len() + 1 + pdf.len()).sum::<usize>()
+        + "pic.jpeg".len()
+        + 1
+        + png.len();
+    let mut stage = Stage::new([0; 32], false);
+    let mut offset = 0;
+    for name in names {
+        push_named(&mut stage, total, offset, 5, name, pdf).unwrap();
+        offset += name.len() + 1 + pdf.len();
+    }
+    // A named photo keeps the type of its content, not of its claimed extension.
+    assert!(push_named(&mut stage, total, offset, 1, "pic.jpeg", png).unwrap());
+    let batch = stage.finish().unwrap();
+    assert_eq!(
+        batch.size(),
+        3 * pdf.len() + Payload::photo(png).unwrap().bytes.len()
+    );
+    assert_eq!(
+        batch.names(),
+        [
+            "Trip itinerary.pdf",
+            "trip itinerary (2).PDF",
+            "plain.pdf",
+            "pic.png"
+        ]
+    );
+    // Older receivers, and receivers that did not ask, get the original manifest.
+    let legacy = batch.manifest(false);
+    assert_eq!(legacy[0], 0x16);
+    assert_eq!(legacy.len(), 1 + 4 * 5);
+    let named = batch.manifest(true);
+    assert_eq!(named[0], 0x19);
+    let first = &named[1..];
+    assert_eq!(first[0], 5);
+    assert_eq!(&first[1..5], &(pdf.len() as u32).to_be_bytes());
+    assert_eq!(first[5] as usize, "Trip itinerary.pdf".len());
+    assert_eq!(&first[6..6 + first[5] as usize], b"Trip itinerary.pdf");
+}
+
+#[test]
+fn unnamed_batches_never_emit_the_named_manifest() {
+    let mut stage = Stage::new([0; 32], false);
+    assert!(stage.push(&frame(4, 0, 6, 4, b"text")).unwrap());
+    let batch = stage.finish().unwrap();
+    assert!(!batch.has_names());
+    assert_eq!(
+        batch.manifest(true),
+        [vec![0x16, 6], 4u32.to_be_bytes().to_vec()].concat()
+    );
+    assert_eq!(batch.names(), ["QuickDrop-1.txt"]);
+}
+
+#[test]
+fn malformed_or_oversized_names_are_rejected_before_staging() {
+    let mut stage = Stage::new([0; 32], false);
+    // No terminator, invalid UTF-8, no content, an invalid base type and a name-only file.
+    for (kind, body) in [
+        (6u8 | files::NAMED, b"no terminator".to_vec()),
+        (6 | files::NAMED, b"bad\xff\0text".to_vec()),
+        (6 | files::NAMED, b"name.txt\0".to_vec()),
+        (files::NAMED, b"x\0y".to_vec()),
+        (0x40 | files::NAMED, b"x\0y".to_vec()),
+    ] {
+        assert!(stage
+            .push(&frame(body.len(), 0, kind, body.len(), &body))
+            .is_err());
+    }
+    let long = "a".repeat(files::MAX_RAW_NAME + 1);
+    let body = [long.as_bytes(), b"\0x"].concat();
+    assert!(stage
+        .push(&frame(body.len(), 0, 6 | files::NAMED, body.len(), &body))
+        .is_err());
+    // A file at its limit with a name is still bounded by the content limit.
+    let size = 25_000_007;
+    let mut stage = Stage::new([0; 32], false);
+    let slice = [&b"a.txt\0"[..], &vec![b'x'; CHUNK - 6]].concat();
+    assert_eq!(
+        stage.push(&frame(size, 0, 6 | files::NAMED, size, &slice)),
+        Err(SIZE)
+    );
+    // Names cannot smuggle a second type: the extension always follows the content.
+    let mut stage = Stage::new([0; 32], false);
+    assert!(push_named(&mut stage, 19, 0, 6, "not-really.exe", b"text").unwrap());
+    assert_eq!(stage.finish().unwrap().names(), ["not-really.txt"]);
+}
+
+#[test]
+fn named_folders_use_the_folder_name_for_their_archive() {
+    let entry = b"Travel photos/day 1/beach.txt\0hello";
+    let mut stage = Stage::new([0; 32], false);
+    assert!(stage
+        .push(&frame(
+            entry.len(),
+            0,
+            32 | files::NAMED,
+            entry.len(),
+            entry
+        ))
+        .unwrap());
+    let batch = stage.finish().unwrap();
+    assert_eq!(batch.names(), ["Travel photos.zip"]);
+    let mut stage = Stage::new([0; 32], false);
+    assert!(stage
+        .push(&frame(entry.len(), 0, 32, entry.len(), entry))
+        .unwrap());
+    assert_eq!(stage.finish().unwrap().names(), ["QuickDrop-1.zip"]);
+}
+
+#[test]
+fn named_manifest_is_sent_only_after_the_receiver_asks() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        for (asked, marker) in [(false, 0x16), (true, 0x19)] {
+            let mut stage = Stage::new([0; 32], false);
+            assert!(push_named(&mut stage, 14, 0, 6, "Weekend.txt", b"hi").unwrap());
+            let state = Current::default();
+            let ticket = start_with_batch(
+                &state,
+                Some(Payload {
+                    mime: files::BATCH,
+                    bytes: vec![],
+                }),
+                Ipv4Addr::LOCALHOST,
+                false,
+                Some(stage.finish().unwrap()),
+                None,
+            )
+            .await
+            .unwrap();
+            let shared = state.0.lock().unwrap().as_ref().unwrap().clone();
+            let (key, claim) = channel::test_claim(&ticket.public_key, &ticket.code);
+            let opened =
+                channel::test_open(&key, &encrypted_claim(&shared, &claim, asked).unwrap())
+                    .unwrap();
+            assert_eq!(opened[0], marker);
+            assert_eq!(opened.windows(11).any(|w| w == b"Weekend.txt"), asked);
+        }
+    });
 }

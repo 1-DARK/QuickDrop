@@ -139,7 +139,11 @@ fn address() -> Option<Ipv4Addr> {
         _ => None,
     }
 }
-fn encrypted_claim(shared: &Shared, packet: &[u8]) -> Result<Vec<u8>, (StatusCode, Vec<u8>)> {
+fn encrypted_claim(
+    shared: &Shared,
+    packet: &[u8],
+    names: bool,
+) -> Result<Vec<u8>, (StatusCode, Vec<u8>)> {
     let mut transfer = shared.lock().unwrap();
     transfer.expire();
     let sender = transfer.sender.as_ref().ok_or((StatusCode::GONE, vec![]))?;
@@ -152,7 +156,7 @@ fn encrypted_claim(shared: &Shared, packet: &[u8]) -> Result<Vec<u8>, (StatusCod
     let receipt = Zeroizing::new(rand::random::<[u8; channel::RECEIPT_LEN]>());
     transfer.receipt = Some(receipt.clone());
     if let Some(batch) = &transfer.large {
-        let reply = channel::seal(&channel, &batch.manifest())
+        let reply = channel::seal(&channel, &batch.manifest(names))
             .ok_or((StatusCode::INTERNAL_SERVER_ERROR, vec![]))?;
         transfer.download = Some(stream::Download {
             key: channel,
@@ -189,13 +193,22 @@ async fn acknowledge(
     ([(header::CACHE_CONTROL, "no-store")], status)
 }
 
-async fn receive(State(shared): State<Shared>, packet: Bytes) -> impl axum::response::IntoResponse {
+// Only a current receiver page asks for names (`?n=1`). Older pages never send it
+// and keep receiving the manifest they understand.
+async fn receive(
+    State(shared): State<Shared>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+    packet: Bytes,
+) -> impl axum::response::IntoResponse {
     let headers = [
         (header::CONTENT_TYPE, "application/octet-stream"),
         (header::CACHE_CONTROL, "no-store"),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ];
-    (headers, encrypted_claim(&shared, &packet))
+    (
+        headers,
+        encrypted_claim(&shared, &packet, query.as_deref() == Some("n=1")),
+    )
 }
 
 #[cfg(test)]
@@ -828,7 +841,7 @@ mod tests {
             let shared = current.0.lock().unwrap().clone().unwrap();
             assert!(shared.lock().unwrap().token.is_none());
             assert_eq!(
-                encrypted_claim(&shared, ticket.code.as_bytes()),
+                encrypted_claim(&shared, ticket.code.as_bytes(), false),
                 Err((StatusCode::BAD_REQUEST, vec![]))
             );
             assert_eq!(shared.lock().unwrap().attempts, 2);

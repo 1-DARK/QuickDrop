@@ -367,6 +367,8 @@ folderInput.onchange = () => {
   chooseFiles(files, files.map(file => file.webkitRelativePath))
 }
 let selected = []
+let describePrivacy = () => {}
+$('#keep-names').onchange = () => describePrivacy()
 function photoError(message) {
   $('#error p').textContent = String(message)
   $('#error').showModal()
@@ -439,10 +441,18 @@ async function chooseFiles(files, paths = null) {
   }
   selected = items
   const photos = items.filter(i => i.kind === 1).length
+  $('#keep-names').checked = false
+  $('#keep-hint').textContent = paths
+    ? 'The ZIP is named after the folder, and the recipient can see that name. If off, it is QuickDrop-1.zip.'
+    : 'The recipient can see the names. If off, files are named QuickDrop-1, QuickDrop-2… Unsafe characters are removed either way.'
   $('#filename').textContent = `${files.length} ${files.length === 1 ? 'file' : 'files'} · ${Math.ceil(total / 1024)} KiB`
-  $('#privacy').textContent = paths
-    ? 'This ZIP includes relative folder and file names, original contents and metadata. Check the list for private files. Empty directories are omitted.'
-    : [photos ? 'JPEG, PNG and WebP metadata is removed.' : '', photos < files.length ? 'Other files are sent unchanged, including metadata.' : '', 'Original filenames stay here.'].filter(Boolean).join(' ')
+  describePrivacy = () => {
+    const names = $('#keep-names').checked
+    $('#privacy').textContent = paths
+      ? 'This ZIP includes relative folder and file names, original contents and metadata. Check the list for private files. Empty directories are omitted.'
+      : [photos ? 'JPEG, PNG and WebP metadata is removed.' : '', photos < files.length ? 'Other files are sent unchanged, including metadata.' : '', names ? 'Original file names are shared with the recipient.' : 'Original file names stay here.'].filter(Boolean).join(' ')
+  }
+  describePrivacy()
   sendPhoto.disabled = true
   preview.showModal()
   try {
@@ -472,6 +482,7 @@ preview.onclose = () => {
   for (const img of selection.querySelectorAll('img')) URL.revokeObjectURL(img.src)
   selection.replaceChildren()
   selected = []
+  $('#keep-names').checked = false
   fileInput.value = ''
   $('#filename').textContent = ''
 }
@@ -482,10 +493,16 @@ function fileLimit(kind) {
   if ((kind >= 19 && kind <= 24) || kind === 32) return 1000
   return 100
 }
-async function stageFiles(items, total, options) {
+// Named files are staged like folder entries: `name\0` leads the first slice, and the
+// type byte carries 0x80. The desktop cleans the name; it never trusts this one.
+const withName = (file, name) => file.withPath ? file.withPath(name) : new Blob([name, '\0', file])
+const nameBytes = ({ kind, name }) => kind === 32 ? 0 : new TextEncoder().encode(name).length + 1
+async function stageFiles(items, total, options, named) {
   const chunk = 2 * 1048576, started = performance.now()
   let offset = 0
-  for (const {file, kind} of items) {
+  for (const item of items) {
+    const file = named && item.kind !== 32 ? withName(item.file, item.name.split('/').pop()) : item.file
+    const kind = named ? item.kind | 0x80 : item.kind
     for (let pos = 0; pos < file.size; pos += chunk) {
       const header = new DataView(new ArrayBuffer(13))
       header.setUint32(0, total)
@@ -509,10 +526,11 @@ sendPhoto.onclick = async () => {
   sendPhoto.disabled = true
   let bytes
   try {
-    const total = items.reduce((n, item) => n + item.file.size, 0)
+    const named = $('#keep-names').checked
+    const total = items.reduce((n, item) => n + item.file.size + (named ? nameBytes(item) : 0), 0)
     const options = { headers: { 'x-quickdrop-recipient': recipient ? 'other' : 'self' } }
-    if (total > 2 * 1048576 || items[0].kind === 32 || !(items[0].file instanceof Blob)) {
-      await stageFiles(items, total, options)
+    if (named || total > 2 * 1048576 || items[0].kind === 32 || !(items[0].file instanceof Blob)) {
+      await stageFiles(items, total, options, named)
       bytes = new ArrayBuffer(0)
     } else {
       const parts = []

@@ -45,9 +45,10 @@
     }
     title.textContent = files.length === 1 ? 'File received' : `${files.length} files received`
     message.textContent = 'Nothing saved yet. Only save files you expected. Archives and installers may contain harmful software.'
-    for (const [ext, size] of files) {
+    // The desktop already cleaned and de-duplicated these names. They are what Save creates.
+    for (const [name, size] of files) {
       const item = document.createElement('li')
-      item.textContent = `QuickDrop-${list.children.length + 1}.${ext} · ${Math.ceil(size / 1024)} KiB`
+      item.textContent = `${name} · ${Math.ceil(size / 1024)} KiB`
       list.append(item)
     }
     list.hidden = false

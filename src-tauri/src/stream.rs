@@ -33,6 +33,8 @@ fn limit(kind: u8) -> usize {
 pub struct Spool {
     pub kind: u8,
     pub len: usize,
+    // Sender-supplied name, bounded but untrusted. Use filename(), never this.
+    pub name: Option<String>,
     file: File,
     key: Zeroizing<[u8; 32]>,
     blocks: Vec<usize>,
@@ -44,6 +46,7 @@ impl Spool {
         Ok(Self {
             kind,
             len: 0,
+            name: None,
             file: tempfile::tempfile().map_err(|_| DISK)?,
             key: Zeroizing::new(rand::random()),
             blocks: vec![],
@@ -53,6 +56,10 @@ impl Spool {
     }
     pub fn ext(&self) -> &'static str {
         files::EXTENSIONS[self.kind as usize - 2]
+    }
+    // Only valid once the type is final: photos become JPEG, PNG or WebP on completion.
+    pub fn filename(&self) -> Option<String> {
+        files::clean_name(self.name.as_deref()?, self.ext())
     }
     fn complete(&mut self) -> Result<(), &'static str> {
         self.flush().map_err(|_| DISK)?;
@@ -117,11 +124,24 @@ impl Batch {
     pub fn size(&self) -> usize {
         self.files.iter().map(|f| f.len).sum()
     }
-    pub fn manifest(&self) -> Vec<u8> {
-        let mut out = vec![0x16];
-        for file in &self.files {
+    pub fn names(&self) -> Vec<String> {
+        files::unique_names(self.files.iter().map(|f| (f.filename(), f.ext())))
+    }
+    pub fn has_names(&self) -> bool {
+        self.files.iter().any(|f| f.name.is_some())
+    }
+    // 0x16: kind, u32 size per file. 0x19 adds u8 length and UTF-8 name, but only
+    // for a receiver that asked for it, so older browser pages never see it.
+    pub fn manifest(&self, names: bool) -> Vec<u8> {
+        let names = (names && self.has_names()).then(|| self.names());
+        let mut out = vec![if names.is_some() { 0x19 } else { 0x16 }];
+        for (i, file) in self.files.iter().enumerate() {
             out.push(file.kind);
             out.extend_from_slice(&(file.len as u32).to_be_bytes());
+            if let Some(names) = &names {
+                out.push(names[i].len() as u8);
+                out.extend_from_slice(names[i].as_bytes());
+            }
         }
         out
     }
@@ -170,7 +190,7 @@ impl Stage {
             remaining: 0,
         }
     }
-    fn folder_entry(&mut self, block: &[u8]) -> Result<usize, &'static str> {
+    fn folder_entry(&mut self, block: &[u8], named: bool) -> Result<usize, &'static str> {
         let end = block
             .iter()
             .take(1025)
@@ -187,7 +207,10 @@ impl Stage {
             return Err(FOLDER);
         }
         if self.archive.is_none() {
-            self.archive = Some(Box::new(ZipWriter::new_stream(Spool::new(15)?)))
+            let mut spool = Spool::new(15)?;
+            // The archive takes its folder's name, never a path inside it.
+            spool.name = named.then(|| root.to_owned());
+            self.archive = Some(Box::new(ZipWriter::new_stream(spool)))
         }
         self.paths.push(path.to_owned());
         self.archive
@@ -206,10 +229,18 @@ impl Stage {
         let (header, mut data) = packet.split_first_chunk::<13>().ok_or(BAD)?;
         let total = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
         let offset = u32::from_be_bytes(header[4..8].try_into().unwrap()) as usize;
-        let kind = header[8];
+        let raw = header[8];
+        let kind = raw & !files::NAMED;
+        let named = raw != kind;
         let size = u32::from_be_bytes(header[9..].try_into().unwrap()) as usize;
         let max = if self.remote { INTERNET } else { WIFI };
-        if total > max || size > limit(kind) || size == 0 {
+        // A named file's size includes its name and separator, like folder entries.
+        let slack = if named && kind != 32 {
+            files::NAME_SLACK
+        } else {
+            0
+        };
+        if total > max || limit(kind) == 0 || size > limit(kind) + slack || size == 0 {
             return Err(SIZE);
         }
         if offset != self.offset
@@ -228,18 +259,18 @@ impl Stage {
             {
                 return Err(BAD);
             }
-            self.kind = kind;
+            self.kind = raw;
             self.size = size;
             self.remaining = size;
         }
-        if kind != self.kind || size != self.size || data.len() != CHUNK.min(self.remaining) {
+        if raw != self.kind || size != self.size || data.len() != CHUNK.min(self.remaining) {
             return Err(BAD);
         }
         self.offset += data.len();
         self.remaining -= data.len();
         if kind == 32 {
             if first {
-                data = &data[self.folder_entry(data)?..]
+                data = &data[self.folder_entry(data, named)?..]
             }
             self.archive
                 .as_mut()
@@ -251,10 +282,29 @@ impl Stage {
             // these are capped independently at 50 MB and 25 MB respectively.
             let buffered = matches!(kind, 1 | 6..=8);
             if first {
+                let mut name = None;
+                if named {
+                    let end = data
+                        .iter()
+                        .take(files::MAX_RAW_NAME + 1)
+                        .position(|b| *b == 0)
+                        .ok_or(BAD)?;
+                    let text = std::str::from_utf8(&data[..end]).map_err(|_| BAD)?;
+                    if self.size <= end + 1 {
+                        return Err(BAD);
+                    }
+                    if self.size - end - 1 > limit(kind) {
+                        return Err(SIZE);
+                    }
+                    name = (!text.is_empty()).then(|| text.to_owned());
+                    data = &data[end + 1..];
+                }
                 if !buffered && !files::matches_container(kind, data) {
                     return Err("File contents do not match the extension.");
                 }
-                self.active = Some(Spool::new(kind)?);
+                let mut spool = Spool::new(kind)?;
+                spool.name = name;
+                self.active = Some(spool);
             }
             let file = self.active.as_mut().ok_or(BAD)?;
             if buffered {
